@@ -11,7 +11,8 @@ permissions:
 jobs:
   test:
     name: Testler
-    runs-on: macos-15
+    # arm64 makinelerde kapasite sıkıntısı var; paket her iki mimariyi de içerir
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -24,7 +25,7 @@ jobs:
 
   app:
     name: Uygulama
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -44,7 +45,7 @@ jobs:
           cp -R "$RUNNER_TEMP/AppIcon.iconset" snapshots/simge
 
       - name: Arayüz görüntüleri
-        timeout-minutes: 1
+        timeout-minutes: 3
         run: |
           dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots/arayuz"
           find snapshots/arayuz -name '*.png' | grep -q . || { echo "::error::Hiç görüntü üretilmedi"; exit 1; }
@@ -52,7 +53,7 @@ jobs:
       # Görüntü adımı takılsa bile uygulamanın açılıp açılmadığı bilinsin
       - name: Açılış denemesi
         if: ${{ !cancelled() }}
-        timeout-minutes: 1
+        timeout-minutes: 3
         run: |
           pkill -x ChessTab || true
           open dist/ChessTab.app

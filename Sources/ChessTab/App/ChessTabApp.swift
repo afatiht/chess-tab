@@ -34,7 +34,7 @@ import AppKit
         let own = ProcessInfo.processInfo.processIdentifier
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
             .map(\.processIdentifier)
-            .filter { $0 != own && $0 > 0 }
+            .filter { $0 > 0 && $0 < own }
 
         // Güncelleme sonrası yeniden başlatmada eski kopya kapanmak üzere olabilir: ona süre tanı.
         for _ in 0..<30 {

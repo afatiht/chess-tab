@@ -16,6 +16,8 @@ import SwiftUI
     /// Kod kaynaklı taşımalar kullanıcının konumu sayılmaz.
     private var isAdjusting = false
     private var isGliding = false
+    /// Son yerleşik ekran düzeni; düzen değişirken AppKit'in yaptığı taşımalar kaydedilmez.
+    private var settledScreens = NSScreen.screens.map(\.frame)
     /// Üst üste binen açma/kapama animasyonlarında yalnız sonuncusu geçerlidir.
     private var transition = 0
 
@@ -88,7 +90,7 @@ import SwiftUI
         guard state.isVisible, !isGliding else { return }
         if state.isPinned {
             setFrame(PanelPlacement.resized(panel.frame, to: next, screens: visibleFrames))
-            savePosition()
+            if screensAreSettled { savePosition() }
         } else {
             setFrame(homeFrame())
         }
@@ -240,8 +242,10 @@ import SwiftUI
     // MARK: Olaylar
 
     func windowDidMove(_ notification: Notification) {
-        if state.isPinned, state.isVisible, !isAdjusting { savePosition() }
+        if state.isPinned, state.isVisible, !isAdjusting, screensAreSettled { savePosition() }
     }
+
+    private var screensAreSettled: Bool { NSScreen.screens.map(\.frame) == settledScreens }
 
     @objc private func applicationActivated(_ notification: Notification) {
         let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -253,6 +257,13 @@ import SwiftUI
     /// Ekran takılıp çıkarılınca kayıtlı yer yeniden denenir; kayıt değişmez.
     @objc private func screensChanged(_ notification: Notification) {
         if state.isVisible, !isGliding { setFrame(restingFrame()) }
+        // AppKit pencereyi bu bildirimden sonra da taşıyabilir.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self else { return }
+            self.settledScreens = NSScreen.screens.map(\.frame)
+            if self.state.isVisible, !self.isGliding { self.setFrame(self.restingFrame()) }
+        }
     }
 
     private func updateOutsideClickMonitor() {
