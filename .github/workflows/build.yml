@@ -44,6 +44,23 @@ jobs:
           lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
           iconutil -c iconset "$app/Contents/Resources/AppIcon.icns" -o "$RUNNER_TEMP/AppIcon.iconset"
 
+      - name: DMG denemesi
+        timeout-minutes: 2
+        run: |
+          hdiutil attach dist/ChessTab.dmg
+          codesign --verify --deep --strict /Volumes/ChessTab/ChessTab.app
+          [ "$(readlink /Volumes/ChessTab/Uygulamalar)" = /Applications ]
+          sleep 2
+          open /Volumes/ChessTab
+          sleep 6
+          screencapture -x dmg.png || true
+          hdiutil detach /Volumes/ChessTab -force
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dmg-goruntusu
+          path: dmg.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -57,7 +74,7 @@ jobs:
   calistir:
     name: Çalıştır ve görüntüle
     needs: app
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v6
@@ -71,20 +88,6 @@ jobs:
         run: |
           dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots/arayuz"
           find snapshots/arayuz -name '*.png' | grep -q . || { echo "::error::Hiç görüntü üretilmedi"; exit 1; }
-
-      - name: DMG denemesi
-        if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: |
-          mkdir -p snapshots
-          hdiutil attach dist/ChessTab.dmg
-          codesign --verify --deep --strict /Volumes/ChessTab/ChessTab.app
-          [ "$(readlink /Volumes/ChessTab/Uygulamalar)" = /Applications ]
-          sleep 2
-          open /Volumes/ChessTab
-          sleep 6
-          screencapture -x snapshots/dmg.png || true
-          hdiutil detach /Volumes/ChessTab -force
 
       # Görüntü adımı takılsa bile uygulamanın açılıp açılmadığı bilinsin
       - name: Açılış denemesi
