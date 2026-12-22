@@ -1,0 +1,235 @@
+import AppKit
+import ChessCore
+import ChessPlay
+import SwiftUI
+
+/// Boşluk ölçeği.
+enum Gap {
+    static let xs: CGFloat = 4
+    static let s: CGFloat = 8
+    static let m: CGFloat = 12
+    static let l: CGFloat = 16
+}
+
+/// Panel ölçüleri. Satır yükseklikleri sabittir; oyun sırasında hiçbir şey zıplamaz.
+enum PanelMetrics {
+    static let header: CGFloat = 40
+    static let message: CGFloat = 38
+    static let captured: CGFloat = 18
+    static let coach: CGFloat = 34
+    static let strip: CGFloat = 26
+    static let scrubber: CGFloat = 28
+    static let actions: CGFloat = 32
+    static let padding: CGFloat = 14
+    static let evalBar: CGFloat = 8
+
+    static func contentWidth(_ settings: AppSettings) -> CGFloat {
+        CGFloat(settings.boardSize) + (settings.showEvalBar ? evalBar + Gap.s : 0)
+    }
+    static func contentHeight(_ settings: AppSettings) -> CGFloat {
+        let rows = header + message + captured * 2 + coach + strip + scrubber + actions
+        return CGFloat(settings.boardSize) + rows + Gap.s * 8
+    }
+}
+
+// MARK: Metin yardımcıları
+
+enum PanelText {
+    static func colorName(_ color: PieceColor) -> String { color == .white ? "Beyaz" : "Siyah" }
+
+    static func evaluation(_ centipawns: Int) -> String {
+        if let mate = ChessEngine.mateDistance(centipawns) {
+            return "\(mate > 0 ? "Beyaz" : "Siyah") \(max(1, abs(mate))) hamlede mat ediyor"
+        }
+        if abs(centipawns) < 30 { return "Konum dengede" }
+        let pawns = String(format: "%.1f", Double(abs(centipawns)) / 100).replacingOccurrences(of: ".", with: ",")
+        return "\(centipawns > 0 ? "Beyaz" : "Siyah") \(pawns) piyon önde"
+    }
+
+    static func signed(_ n: Int) -> String { n > 0 ? "+\(n)" : (n < 0 ? "−\(-n)" : "0") }
+
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+/// Günün bulmacasıyla ilgili gösterim bilgileri (yerel takvim günü).
+struct DailyPuzzleInfo {
+    let puzzle: Puzzle
+    let isSolved: Bool
+    let streak: Int
+
+    init(stats: PlayerStats) {
+        let now = Date()
+        let seconds = now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now))
+        let today = Int((seconds / 86_400).rounded(.down))
+        puzzle = PuzzleLibrary.daily(day: today)
+        isSolved = stats.lastPuzzleDay == today
+        let alive = stats.lastPuzzleDay.map { $0 >= today - 1 } ?? false
+        streak = alive ? stats.puzzleStreak : 0
+    }
+}
+
+extension MoveQuality {
+    func panelTint(isDark: Bool) -> Color {
+        switch self {
+        case .brilliant: return Color(hex: isDark ? "4FC3C7" : "0F7F86")
+        case .best: return Color(hex: isDark ? "7CC58A" : "2F7D46")
+        case .good: return Color(hex: isDark ? "9DBB8C" : "55783F")
+        case .book: return Color(hex: isDark ? "C9A77C" : "85603A")
+        case .inaccuracy: return Color(hex: isDark ? "E6BE4E" : "8F6A00")
+        case .mistake: return Color(hex: isDark ? "EF9A56" : "B0560F")
+        case .blunder: return Color(hex: isDark ? "F07A6C" : "B3281E")
+        }
+    }
+}
+
+// MARK: Ortak parçalar
+
+@MainActor struct IconButton: View {
+    let symbol: String
+    let label: String
+    var isActive = false
+    let action: () -> Void
+    @Environment(\.boardTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isActive ? theme.accent : theme.text)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(theme.text.opacity(hovering && isEnabled ? 0.10 : 0)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.35)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Dar satırlar için küçük düğme.
+@MainActor struct CompactButtonStyle: ButtonStyle {
+    var prominent = false
+    func makeBody(configuration: Configuration) -> some View {
+        CompactButtonBody(configuration: configuration, prominent: prominent)
+    }
+}
+
+@MainActor private struct CompactButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let prominent: Bool
+    @Environment(\.boardTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(prominent ? theme.accent : theme.text)
+            .padding(.horizontal, Gap.s)
+            .frame(maxWidth: .infinity)
+            .frame(height: PanelMetrics.actions)
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(prominent ? theme.accent.opacity(0.7) : theme.text.opacity(0.10), lineWidth: 1))
+            .contentShape(shape)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(isEnabled ? 1 : 0.4)
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 8, style: .continuous) }
+    private var fill: Color {
+        if prominent { return theme.accent.opacity(hovering ? 0.22 : 0.14) }
+        return hovering && isEnabled ? theme.text.opacity(0.08) : theme.surface
+    }
+}
+
+@MainActor struct AvatarView: View {
+    let colors: [String]
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 1, y: 0.5)
+            .frame(width: size, height: size)
+            .background(Circle().fill(gradient))
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+
+    private var gradient: LinearGradient {
+        LinearGradient(colors: colors.map { Color(hex: $0) }, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+@MainActor struct SectionTitle: View {
+    let text: String
+    @Environment(\.boardTheme) private var theme
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 14, weight: .semibold, design: .serif))
+            .foregroundStyle(theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Alt ekranların başlığı: geri düğmesi + ad.
+@MainActor struct ScreenHeader: View {
+    let title: String
+    let back: () -> Void
+    @Environment(\.boardTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: Gap.s) {
+            IconButton(symbol: "chevron.left", label: "Oyuna dön", action: back)
+                .keyboardShortcut(.cancelAction)
+            Text(verbatim: title)
+                .font(.system(size: 20, weight: .semibold, design: .serif))
+                .foregroundStyle(theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .frame(height: PanelMetrics.header)
+        .background(WindowDragHandle())
+    }
+}
+
+/// Panoya kopyalar ve bunu düğmenin üstünde bildirir.
+@MainActor struct CopyButton: View {
+    let title: String
+    let text: () -> String
+    @State private var copies = 0
+    @State private var showsDone = false
+
+    var body: some View {
+        Button {
+            PanelText.copy(text())
+            showsDone = true
+            copies += 1
+        } label: {
+            Label(showsDone ? "Kopyalandı" : title, systemImage: showsDone ? "checkmark" : "doc.on.doc")
+        }
+        .buttonStyle(CompactButtonStyle())
+        .task(id: copies) {
+            guard copies > 0 else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { showsDone = false }
+        }
+    }
+}

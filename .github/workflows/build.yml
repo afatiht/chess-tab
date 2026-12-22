@@ -1,16 +1,80 @@
 name: macOS derleme
 on:
   push:
+    branches: [main, "claude/**"]
   workflow_dispatch:
 concurrency:
-  group: ${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  build:
+  test:
+    name: Testler
     runs-on: macos-15
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - run: swift build
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Derle
+        run: swift build --build-tests
+      - name: Test et
+        run: swift test --skip-build
+
+  app:
+    name: Uygulama
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Uygulamayı paketle
+        run: ./scripts/build-app.sh
+
+      - name: Paketi doğrula
+        run: |
+          app=dist/ChessTab.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
+          mkdir -p snapshots
+          iconutil -c iconset "$app/Contents/Resources/AppIcon.icns" -o "$RUNNER_TEMP/AppIcon.iconset"
+          cp -R "$RUNNER_TEMP/AppIcon.iconset" snapshots/simge
+
+      - name: Arayüz görüntüleri
+        timeout-minutes: 1
+        run: |
+          dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots/arayuz"
+          find snapshots/arayuz -name '*.png' | grep -q . || { echo "::error::Hiç görüntü üretilmedi"; exit 1; }
+
+      # Görüntü adımı takılsa bile uygulamanın açılıp açılmadığı bilinsin
+      - name: Açılış denemesi
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: |
+          pkill -x ChessTab || true
+          open dist/ChessTab.app
+          sleep 5
+          if ! pid="$(pgrep -x ChessTab)"; then
+            echo "::error::Uygulama açıldıktan sonra kapandı"
+            cat "$HOME"/Library/Logs/DiagnosticReports/ChessTab* 2>/dev/null | head -150 || true
+            exit 1
+          fi
+          mkdir -p snapshots
+          screencapture -x snapshots/masaustu.png || true
+          kill "$pid"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ChessTab-uygulama
+          path: dist/ChessTab.zip
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ekran-goruntuleri
+          path: snapshots
+          if-no-files-found: warn

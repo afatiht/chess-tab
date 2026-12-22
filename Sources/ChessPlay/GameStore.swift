@@ -11,24 +11,30 @@ public enum GameEvent: Sendable, Hashable {
     case hint, undo, puzzleSolved, puzzleFailed
 }
 
-public struct PlayerStats: Codable, Sendable, Hashable {
-    public var wins = 0, losses = 0, draws = 0
-    public var streak = 0, bestStreak = 0
-    public var rating = 800
-    public var ratingHistory: [Int] = [800]
-    /// opponent.id → galibiyet sayısı
-    public var winsByOpponent: [String: Int] = [:]
-    public var solvedPuzzles: [Int] = []
-    public var puzzleStreak = 0
-    /// Bulmacanın en son çözüldüğü gün (1970'ten beri)
-    public var lastPuzzleDay: Int?
-    public var games: Int { wins + losses + draws }
-    public init() {}
-}
-
 public enum PlayMode: Hashable, Sendable { case match, puzzle(Puzzle) }
 
 public enum PuzzleStatus: Hashable, Sendable { case solving, wrong, solved }
+
+/// Bekleme ve arama süreleri (saniye); testler kısaltır.
+struct Timing: Sendable {
+    var thinking: ClosedRange<Double> = 0.5...1.2
+    var premove = 0.2
+    var puzzleReply = 0.55
+    var speech = 6.0
+    var idle = 60.0
+    var evaluation = 0.35
+    var review = 0.4
+    var hint = 0.8
+}
+
+/// Arka plandaki aramayı durdurur. İptal ana aktörde verilir; bu yüzden iptal edilen işin
+/// sonucu, arama o anda bitmiş olsa bile uygulanmaz.
+private final class CancelToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+}
 
 @MainActor @Observable public final class GameStore {
     // MARK: Durum (görünümler okur)
@@ -59,9 +65,13 @@ public enum PuzzleStatus: Hashable, Sendable { case solving, wrong, solved }
     /// Zaman makinesi: nil = canlı; aksi halde gösterilen konum dizini 0...moves.count
     public private(set) var viewedPly: Int?
     /// Tahtayı elle çevirme
-    public var manualFlip = false
+    public var manualFlip = false { didSet { if isReady, manualFlip != oldValue { save() } } }
     /// Son değerlendirilen event sayacı; efekt görünümleri `lastEvent`i izler
     public private(set) var lastEvent: (id: Int, event: GameEvent)?
+    /// Oyunun sonucu. Hesabı pahalı olduğundan yalnız oyun değişince yenilenir.
+    public private(set) var result: GameResult?
+    /// Biten maçın puana etkisi; puansızsa veya maç sürüyorsa nil
+    public private(set) var ratingChange: Int?
 
     // MARK: Türetilenler
     public var ply: Int { viewedPly ?? game.moves.count }
@@ -70,50 +80,742 @@ public enum PuzzleStatus: Hashable, Sendable { case solving, wrong, solved }
     public var displayedLastMove: Move? { ply > 0 ? game.moves[ply - 1] : nil }
     /// Tahtanın altındaki taraf
     public var bottomColor: PieceColor { manualFlip ? playerColor.opposite : playerColor }
-    public var result: GameResult? { game.result }
     public var isPlayerTurn: Bool { game.position.sideToMove == playerColor && result == nil }
-    public var canUndo: Bool { false }
+    public var canUndo: Bool { isPuzzle ? !game.moves.isEmpty : undoCount > 0 }
     /// Oyuncunun isabeti; yeterli veri yoksa nil
-    public var accuracy: Double? { nil }
+    public var accuracy: Double? {
+        reviews.count < 3 ? nil : Coach.accuracy(losses: reviews.sorted { $0.key < $1.key }.map(\.value.loss))
+    }
+    /// Gösterilen konuma götüren son oyuncu hamlesinin dizini (rakibin cevabı ekrandayken bir önceki hamle)
+    public var displayedReviewIndex: Int? {
+        guard !isPuzzle, let index = [ply - 1, ply - 2].first(where: isPlayerMove), reviews[index] != nil else { return nil }
+        return index
+    }
+    /// `displayedReviewIndex` hamlesinin koç yorumu
+    public var displayedReview: MoveReview? { displayedReviewIndex.flatMap { reviews[$0] } }
+    public var dailyPuzzle: Puzzle { PuzzleLibrary.daily(day: today) }
+    public var isDailySolved: Bool { stats.lastPuzzleDay == today }
 
     // MARK: Kurulum
     /// Olay başına bir kez çağrılır (ses, menü çubuğu).
     @ObservationIgnored public var onEvent: ((GameEvent) -> Void)?
     @ObservationIgnored public let settings: AppSettings
 
+    @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let file: StateFile
+    @ObservationIgnored private lazy var opponentEngine = ChessEngine(hashMB: 32)
+    @ObservationIgnored private lazy var analysisEngine = ChessEngine(hashMB: 32)
+
+    @ObservationIgnored private var isReady = false
+    @ObservationIgnored private var counted = false
+    @ObservationIgnored private var startedAt = Date()
+    /// Bulmaca süresince bekletilen maç
+    @ObservationIgnored private var parkedMatch: Match?
+
+    @ObservationIgnored private var thinking: CancelToken?
+    @ObservationIgnored private var analysis: CancelToken?
+    @ObservationIgnored private var pendingReviews: Set<Int> = []
+    /// `evaluation`ın ait olduğu hamle sayısı; eskiyse nil
+    @ObservationIgnored private var evaluatedPly: Int?
+
+    @ObservationIgnored private var speechTask: Task<Void, Never>?
+    @ObservationIgnored private var idleTask: Task<Void, Never>?
+    @ObservationIgnored private var premoveTask: Task<Void, Never>?
+    @ObservationIgnored private var replyTask: Task<Void, Never>?
+    /// Rakibin ruh hali: 1 kazanıyor, -1 kaybediyor. Aynı durum için bir kez konuşur.
+    @ObservationIgnored private var mood = 0
+
     /// `directory`: state.json konumu (testte geçici klasör). Kayıtlı oyunu geri yükler;
     /// sıra bilgisayardaysa `resume()` düşünmeyi başlatır.
-    public init(settings: AppSettings, directory: URL? = nil) { self.settings = settings }
-    public func resume() {}
-    /// Bekleyen kaydı hemen diske yazar (uygulama kapanırken).
-    public func saveNow() {}
+    public convenience init(settings: AppSettings, directory: URL? = nil) {
+        self.init(settings: settings, directory: directory, timing: Timing(), now: { Date() })
+    }
 
-    // MARK: Niyetler
-    public func newGame(color: ColorChoice, opponent: Opponent) {}
-    /// Seç / oyna / seçimi değiştir / ön hamle
-    public func tap(_ square: Square) {}
-    public func canDrag(from square: Square) -> Bool { false }
-    public func beginDrag(from square: Square) {}
-    /// Hamle kabul edildiyse (veya terfi/ön hamle kurulduysa) true
-    @discardableResult public func drop(from: Square, to: Square) -> Bool { false }
-    public func choosePromotion(_ kind: PieceKind) {}
-    public func cancelPromotion() {}
-    public func clearSelection() {}
-    public func undo() {}
-    public func requestHint() {}
-    public func resign() {}
-    /// Rakip kabul ederse oyun biter
-    public func offerDraw() {}
-    public func view(ply: Int) {}
-    public func stepBack() {}
-    public func stepForward() {}
-    public func goLive() {}
-    public func startPuzzle(_ puzzle: Puzzle) {}
-    public func retryPuzzle() {}
-    public func exitPuzzle() {}
-    public func resetStats() {}
-    public var pgn: String { game.pgn(white: "", black: "", date: "") }
-    public var fen: String { displayedPosition.fen }
+    init(settings: AppSettings, directory: URL?, timing: Timing, now: @escaping () -> Date) {
+        self.settings = settings
+        self.timing = timing
+        self.now = now
+        file = StateFile(directory: directory ?? StateFile.defaultDirectory)
+        startedAt = now()
+        restore()
+        isReady = true
+    }
+
+    /// Yarım kalan işi sürdürür: rakibin hamlesi, bulmaca cevabı, eksik değerlendirme.
+    public func resume() {
+        stats.expireStreak(today: today)
+        if isPuzzle {
+            schedulePuzzleReply()
+        } else {
+            if let last = lastPlayerMoveIndex, reviews[last] == nil { enqueueReview(last) }
+            if game.moves.isEmpty, result == nil, speech == nil { say(.greeting) }
+            beginTurn()
+        }
+        runAnalysis()
+    }
+
+    /// Bekleyen kaydı hemen diske yazar (uygulama kapanırken).
+    public func saveNow() {
+        save()
+        file.flush()
+    }
+
+    // MARK: Oyun yönetimi
+    public func newGame(color: ColorChoice, opponent: Opponent) {
+        let side: PieceColor
+        switch color {
+        case .white: side = .white
+        case .black: side = .black
+        case .random: side = Bool.random() ? .white : .black
+        }
+        begin(Match(game: Game(), playerColor: side, opponentID: opponent.id, startedAt: now()), against: opponent)
+        say(.greeting)
+    }
+
     /// Panodan FEN yükler; geçersizse false. Oyuncu, sırası gelen taraf olur.
-    @discardableResult public func load(fen: String) -> Bool { false }
+    @discardableResult public func load(fen: String) -> Bool {
+        guard let position = Position(fen: fen) else { return false }
+        let game = Game(position: position)
+        guard game.result == nil else { return false }
+        var match = Match(game: game, playerColor: position.sideToMove, opponentID: opponent.id, startedAt: now())
+        match.evaluation = ChessEngine.evaluate(position) * (position.sideToMove == .white ? 1 : -1)
+        begin(match, against: opponent)
+        return true
+    }
+
+    private func begin(_ match: Match, against opponent: Opponent) {
+        stopEverything()
+        silence()
+        parkedMatch = nil
+        adopt(match, opponent: opponent)
+        save()
+        emit(.started)
+        beginTurn()
+        runAnalysis()
+    }
+
+    public func resign() {
+        guard !isPuzzle, result == nil else { return }
+        goLive()
+        changeGame { $0.resign(playerColor) }
+        finish()
+    }
+
+    /// Rakip kabul ederse oyun biter
+    public func offerDraw() {
+        guard !isPuzzle, result == nil else { return }
+        goLive()
+        guard acceptsDraw else {
+            // Doğrudan sorulan sorunun cevabı, sohbet kapalıyken de gösterilir.
+            say(.drawDeclined, fallback: "Beraberlik için erken. Devam edelim.")
+            return
+        }
+        changeGame { $0.agreeDraw() }
+        finish(speaking: false)
+        say(.drawAccepted, fallback: "Olur, berabere bitsin. Eline sağlık.")
+    }
+
+    /// Kötü durumdaki rakip razı olur; dengede usta olan daha isteksizdir.
+    private var acceptsDraw: Bool {
+        let score = playerColor == .white ? -evaluation : evaluation
+        if score <= -200 { return true }
+        let tolerance = max(-60, 60 - opponent.rating / 20)
+        return game.moves.count >= 30 && score <= tolerance
+    }
+
+    /// Oyuncunun son hamlesini ve varsa cevabını siler.
+    private var undoCount: Int {
+        let count = game.position.sideToMove == playerColor ? 2 : 1
+        return game.moves.count >= count ? count : 0
+    }
+
+    public func undo() {
+        if isPuzzle { retryPuzzle(); return }
+        let count = undoCount
+        guard count > 0 else { return }
+        stopEverything()
+        viewedPly = nil
+        changeGame { $0.undo(count) }
+        ratingChange = nil
+        reviews = reviews.filter { $0.key < game.moves.count }
+        pendingReviews = pendingReviews.filter { $0 < game.moves.count }
+        openingName = OpeningBook.name(for: game)
+        save()
+        emit(.undo)
+        say(.undo, minor: true)
+        beginTurn()
+        runAnalysis()
+    }
+
+    public func requestHint() {
+        guard isPlayerTurn, !isHinting, pendingPromotion == nil else { return }
+        goLive()
+        guard hint == nil else { return }
+        if case .puzzle(let puzzle) = mode {
+            guard puzzleStatus == .solving, game.moves.count < puzzle.solution.count,
+                  let move = Move(uci: puzzle.solution[game.moves.count]) else { return }
+            hint = move
+            emit(.hint)
+        } else {
+            isHinting = true
+            runAnalysis()
+        }
+    }
+
+    public func resetStats() {
+        stats = PlayerStats()
+        save()
+    }
+
+    public var pgn: String {
+        let you = "Sen", rival = isPuzzle ? "Bulmaca" : opponent.name
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: isPuzzle ? now() : startedAt)
+        let date = String(format: "%04d.%02d.%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+        return game.pgn(white: playerColor == .white ? you : rival, black: playerColor == .white ? rival : you, date: date)
+    }
+    public var fen: String { displayedPosition.fen }
+
+    // MARK: Tahta
+    /// Seç / oyna / seçimi değiştir / ön hamle
+    public func tap(_ square: Square) {
+        if !isLive { goLive(); return }
+        if pendingPromotion != nil { cancelPromotion(); return }
+        if isPuzzle, puzzleStatus == .wrong { retryPuzzle(); return }
+        guard canAct else { return }
+        premove = nil
+        guard let from = selected, from != square else {
+            if selected == nil { select(square) } else { clearSelection() }
+            return
+        }
+        if targets.contains(square) {
+            propose(from: from, to: square)
+        } else if owns(square) {
+            select(square)
+        } else {
+            clearSelection()
+            // Taş oraya giderdi ama açmazda, şah altında veya yolu kapalı.
+            if isPlayerTurn, reach(from: from).contains(square) { emit(.illegal) }
+        }
+    }
+
+    public func canDrag(from square: Square) -> Bool {
+        isLive && pendingPromotion == nil && canAct && owns(square)
+    }
+
+    public func beginDrag(from square: Square) {
+        guard canDrag(from: square) else { return }
+        premove = nil
+        select(square)
+    }
+
+    /// Hamle kabul edildiyse (veya terfi/ön hamle kurulduysa) true
+    @discardableResult public func drop(from: Square, to: Square) -> Bool {
+        guard from != to, canDrag(from: from) else { return false }
+        premove = nil
+        select(from)
+        guard targets.contains(to) else {
+            clearSelection()
+            if isPlayerTurn { emit(.illegal) }
+            return false
+        }
+        propose(from: from, to: to)
+        return true
+    }
+
+    public func choosePromotion(_ kind: PieceKind) {
+        guard var move = pendingPromotion, [.queen, .rook, .bishop, .knight].contains(kind) else { return }
+        pendingPromotion = nil
+        move.promotion = kind
+        playAsPlayer(move)
+    }
+
+    public func cancelPromotion() { pendingPromotion = nil }
+
+    public func clearSelection() {
+        selected = nil
+        targets = []
+    }
+
+    private var isPuzzle: Bool { mode != .match }
+
+    /// Oyuncu tahtaya dokunabilir mi (maçta rakibin sırasında ön hamle için de evet)
+    private var canAct: Bool {
+        result == nil && (!isPuzzle || (puzzleStatus == .solving && isPlayerTurn))
+    }
+
+    private func owns(_ square: Square) -> Bool { game.position[square]?.color == playerColor }
+
+    private func select(_ square: Square) {
+        guard owns(square) else { clearSelection(); return }
+        selected = square
+        targets = isPlayerTurn ? Set(game.position.legalMoves(from: square).map(\.to)) : reach(from: square)
+    }
+
+    private func propose(from: Square, to: Square) {
+        clearSelection()
+        let move = Move(from: from, to: to)
+        if !isPlayerTurn {
+            premove = move
+        } else if isPromotion(move) {
+            pendingPromotion = move
+        } else {
+            playAsPlayer(move)
+        }
+    }
+
+    private func isPromotion(_ move: Move) -> Bool {
+        game.position[move.from]?.kind == .pawn && (move.to.rank == 0 || move.to.rank == 7)
+    }
+
+    /// Ön hamle için taşın boş tahtadaki erişimi: engeller rakibin hamlesiyle kalkabilir.
+    private func reach(from s: Square) -> Set<Square> {
+        guard let piece = game.position[s] else { return [] }
+        return Set(Square.all.filter { t in
+            let df = t.file - s.file, dr = t.rank - s.rank
+            guard df != 0 || dr != 0 else { return false }
+            let straight = df == 0 || dr == 0, diagonal = abs(df) == abs(dr)
+            switch piece.kind {
+            case .pawn:
+                let up = piece.color == .white ? 1 : -1, home = piece.color == .white ? 1 : 6
+                return (dr == up && abs(df) <= 1) || (df == 0 && dr == 2 * up && s.rank == home)
+            case .knight: return abs(df * dr) == 2
+            case .bishop: return diagonal
+            case .rook: return straight
+            case .queen: return straight || diagonal
+            case .king:
+                let onHome = s == Square(piece.color == .white ? "e1" : "e8")
+                return max(abs(df), abs(dr)) == 1 || (onHome && dr == 0 && abs(df) == 2)
+            }
+        })
+    }
+
+    // MARK: Zaman makinesi
+    public func view(ply: Int) {
+        let target = min(max(ply, 0), game.moves.count)
+        guard target != self.ply else { return }
+        clearSelection()
+        pendingPromotion = nil
+        dropHint()
+        viewedPly = target == game.moves.count ? nil : target
+    }
+    public func stepBack() { view(ply: ply - 1) }
+    public func stepForward() { view(ply: ply + 1) }
+    public func goLive() { viewedPly = nil }
+
+    // MARK: Hamle akışı
+    private func changeGame(_ change: (inout Game) -> Void) {
+        var next = game
+        change(&next)
+        result = next.result
+        game = next
+    }
+
+    /// Hamleyi oynar ve olayını döndürür; yasadışıysa nil.
+    private func apply(_ move: Move) -> GameEvent? {
+        let before = game.position
+        let count = game.moves.count
+        changeGame { $0.play(move) }
+        guard game.moves.count == count + 1 else { return nil }
+        if game.position.isCheck { return .check }
+        if move.promotion != nil { return .promotion }
+        if before.isCastling(move) { return .castle }
+        return before.capturedPiece(by: move) != nil ? .capture : .move
+    }
+
+    private func playAsPlayer(_ move: Move) {
+        guard isPlayerTurn else { return }
+        goLive()
+        if case .puzzle(let puzzle) = mode { playPuzzleMove(move, in: puzzle); return }
+        let captured = game.position.capturedPiece(by: move) != nil
+        guard let event = apply(move) else { emit(.illegal); return }
+        stopEverything()
+        updateOpening()
+        enqueueReview(game.moves.count - 1)
+        completePly(event)
+        guard result == nil else { return }
+        if event == .check { say(.inCheck, minor: true) } else if captured { say(.playerCapture, minor: true) }
+    }
+
+    private func playAsOpponent(_ move: Move) {
+        let captured = game.position.capturedPiece(by: move) != nil
+        let castled = game.position.isCastling(move)
+        guard let event = apply(move) else { return }
+        dropHint()
+        updateOpening()
+        // Oyuncu bu sırada bir taşı tutuyor olabilir: seçim korunur, kareler yenilenir.
+        if let square = selected { select(square) }
+        completePly(event)
+        guard result == nil else { return }
+        if event == .check { say(.givesCheck, minor: true) }
+        else if move.promotion != nil { say(.promotion, minor: true) }
+        else if castled { say(.castle, minor: true) }
+        else if captured { say(.ownCapture, minor: true) }
+    }
+
+    private func completePly(_ event: GameEvent) {
+        if result != nil {
+            emit(event)
+            finish()
+        } else {
+            save()
+            emit(event)
+            beginTurn()
+        }
+        runAnalysis()
+    }
+
+    private func updateOpening() {
+        // Açılış kuramı bu derinlikte çoktan biter; son bulunan ad kalır.
+        if game.moves.count <= 40 { openingName = OpeningBook.name(for: game) ?? openingName }
+    }
+
+    /// Sırası gelen tarafın işini başlatır.
+    private func beginTurn() {
+        idleTask?.cancel()
+        guard !isPuzzle, result == nil else { return }
+        guard isPlayerTurn else { think(); return }
+        idleTask = later(timing.idle) { $0.say(.idle, minor: true) }
+        playPremove()
+    }
+
+    private func playPremove() {
+        guard var move = premove else { return }
+        if isPromotion(move) { move.promotion = .queen }
+        guard game.position.isLegal(move) else { premove = nil; return }
+        // Rakibin hamlesi görünsün diye kısa bir nefes payı.
+        premoveTask?.cancel()
+        premoveTask = later(timing.premove) { store in
+            guard store.premove != nil else { return }
+            store.playAsPlayer(move)
+        }
+    }
+
+    private func think() {
+        guard thinking == nil else { return }
+        let token = CancelToken()
+        thinking = token
+        isThinking = true
+        let game = game, opponent = opponent, engine = opponentEngine
+        let seed = UInt64.random(in: .min ... .max)
+        let pause = Double.random(in: timing.thinking)
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let start = Date()
+            let choice = opponent.chooseMove(in: game, engine: engine, seed: seed, isCancelled: { token.isCancelled })
+            let rest = pause - Date().timeIntervalSince(start)
+            if rest > 0, !token.isCancelled { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
+            await self?.finishThinking(token, move: choice)
+        }
+    }
+
+    private func finishThinking(_ token: CancelToken, move: Move?) {
+        guard !token.isCancelled, thinking === token else { return }
+        thinking = nil
+        isThinking = false
+        // Motor cevapsız kalsa da oyun kilitlenmez.
+        let legal = game.position.legalMoves()
+        guard let choice = move.flatMap({ legal.contains($0) ? $0 : nil }) ?? legal.randomElement() else { return }
+        playAsOpponent(choice)
+    }
+
+    private func finish(speaking: Bool = true) {
+        stopEverything()
+        guard let result else { return }
+        let score = result.winner.map { $0 == playerColor ? 1.0 : 0.0 } ?? 0.5
+        let playerMoves = game.moves.indices.filter(isPlayerMove).count
+        if !counted, game.declared == nil || playerMoves >= 2 {
+            counted = true
+            ratingChange = stats.record(score: score, against: opponent, rated: game.startFEN == Position.startFEN)
+        }
+        if game.declared == nil {
+            evaluation = result.winner.map { $0 == .white ? ChessEngine.mateScore : -ChessEngine.mateScore } ?? 0
+            evaluatedPly = game.moves.count
+        }
+        save()
+        emit(score == 1 ? .win : score == 0 ? .loss : .draw)
+        // Replikler rakibin ağzındandır: oyuncu kazandıysa rakip kaybetmiştir.
+        if speaking { say(score == 1 ? .loss : score == 0 ? .win : .draw) }
+        runAnalysis()
+    }
+
+    /// Süren düşünme, ön hamle, ipucu, seçim ve zamanlayıcıları bırakır.
+    private func stopEverything() {
+        thinking?.cancel(); thinking = nil
+        isThinking = false
+        analysis?.cancel(); analysis = nil
+        for task in [idleTask, premoveTask, replyTask] { task?.cancel() }
+        evaluatedPly = nil
+        premove = nil
+        pendingPromotion = nil
+        hint = nil
+        isHinting = false
+        clearSelection()
+    }
+
+    private func dropHint() {
+        hint = nil
+        isHinting = false
+    }
+
+    private func isPlayerMove(_ index: Int) -> Bool {
+        game.positions.indices.contains(index) && game.positions[index].sideToMove == playerColor
+    }
+    private var lastPlayerMoveIndex: Int? { game.moves.indices.last(where: isPlayerMove) }
+
+    // MARK: Çözümleme (koç, değerlendirme çubuğu, ipucu)
+    private enum Finding: Sendable {
+        case hint(Move?)
+        case review(Int, MoveReview?)
+        case evaluation(Int, Int?)
+    }
+
+    private func enqueueReview(_ index: Int) {
+        if settings.coachOn { pendingReviews.insert(index) }
+    }
+
+    /// Tek motorla sırayla çalışır; öncelik ipucu, koç, değerlendirme. Her iş bitince sonraki başlar.
+    private func runAnalysis() {
+        guard analysis == nil, !isPuzzle else { return }
+        let game = game, engine = analysisEngine, timing = timing, count = game.moves.count
+        let token = CancelToken()
+        let isCancelled: @Sendable () -> Bool = { token.isCancelled }
+        let job: @Sendable () -> Finding
+        if isHinting {
+            job = {
+                let r = engine.search(game.position, history: Array(game.positions.dropLast()),
+                                      limits: SearchLimits(moveTime: timing.hint), isCancelled: isCancelled)
+                return .hint(r.best?.move)
+            }
+        } else if let index = pendingReviews.min() {
+            job = {
+                var past = game
+                past.undo(count - index - 1)
+                return .review(index, Coach.reviewLastMove(of: past, engine: engine, moveTime: timing.review, isCancelled: isCancelled))
+            }
+        } else if result == nil, evaluatedPly != count {
+            job = {
+                let r = engine.search(game.position, history: Array(game.positions.dropLast()),
+                                      limits: SearchLimits(moveTime: timing.evaluation), isCancelled: isCancelled)
+                let sign = game.position.sideToMove == .white ? 1 : -1
+                return .evaluation(count, r.best.map { $0.score * sign })
+            }
+        } else { return }
+        analysis = token
+        Task.detached(priority: .utility) { [weak self] in
+            let finding = job()
+            await self?.finishAnalysis(token, finding)
+        }
+    }
+
+    private func finishAnalysis(_ token: CancelToken, _ finding: Finding) {
+        guard !token.isCancelled, analysis === token else { return }
+        analysis = nil
+        switch finding {
+        case .hint(let move):
+            guard isHinting else { break }
+            isHinting = false
+            guard isPlayerTurn, let move, game.position.isLegal(move) else { break }
+            hint = move
+            emit(.hint)
+            say(.hint, minor: true)
+        case .review(let index, let review):
+            pendingReviews.remove(index)
+            guard let review else { break }
+            reviews[index] = review
+            if index == game.moves.count - 1, result == nil { updateEvaluation(review.evaluation) }
+            save()
+            guard result == nil else { break }
+            if review.quality == .blunder { say(.playerBlunder) }
+            if review.quality == .brilliant { say(.playerBrilliant) }
+        case .evaluation(let count, let score):
+            guard count == game.moves.count else { break }
+            updateEvaluation(score ?? evaluation)
+        }
+        runAnalysis()
+    }
+
+    private func updateEvaluation(_ value: Int) {
+        evaluation = value
+        evaluatedPly = game.moves.count
+        let old = mood
+        mood = currentMood
+        guard mood != old, mood != 0 else { return }
+        say(mood > 0 ? .winning : .losing, minor: true)
+    }
+
+    private var currentMood: Int {
+        let score = playerColor == .white ? -evaluation : evaluation
+        if abs(score) >= 300 { return score > 0 ? 1 : -1 }
+        return abs(score) < 150 ? 0 : mood
+    }
+
+    // MARK: Bulmaca
+    public func startPuzzle(_ puzzle: Puzzle) { startPuzzle(puzzle, moves: []) }
+
+    private func startPuzzle(_ puzzle: Puzzle, moves: [String]) {
+        guard let puzzleGame = Game(startFEN: puzzle.fen, uciMoves: moves) else { return }
+        stopEverything()
+        silence()
+        if !isPuzzle { parkedMatch = currentMatch }
+        mode = .puzzle(puzzle)
+        puzzleStatus = .solving
+        viewedPly = nil
+        playerColor = puzzleGame.positions[0].sideToMove
+        reviews = [:]
+        pendingReviews = []
+        evaluation = 0
+        openingName = nil
+        changeGame { $0 = puzzleGame }
+        ratingChange = nil
+        manualFlip = false
+        guard isReady else { return }
+        stats.expireStreak(today: today)
+        save()
+        emit(.started)
+    }
+
+    private func playPuzzleMove(_ move: Move, in puzzle: Puzzle) {
+        let index = game.moves.count
+        guard puzzleStatus == .solving, let event = apply(move) else { return }
+        dropHint()
+        clearSelection()
+        var isMate = false
+        if case .checkmate = result { isMate = true }
+        let isExpected = index < puzzle.solution.count && puzzle.solution[index] == move.uci
+        if isMate || (isExpected && index + 1 >= puzzle.solution.count) {
+            puzzleStatus = .solved
+            if !stats.solvedPuzzles.contains(puzzle.id) { stats.solvedPuzzles.append(puzzle.id) }
+            if puzzle.id == dailyPuzzle.id { stats.recordDaily(day: today) }
+        } else if !isExpected {
+            puzzleStatus = .wrong
+        }
+        save()
+        emit(event)
+        switch puzzleStatus {
+        case .solved: emit(.puzzleSolved)
+        case .wrong: emit(.puzzleFailed)
+        case .solving: schedulePuzzleReply()
+        }
+    }
+
+    private func schedulePuzzleReply() {
+        guard case .puzzle(let puzzle) = mode, puzzleStatus == .solving, result == nil, !isPlayerTurn else { return }
+        replyTask?.cancel()
+        replyTask = later(timing.puzzleReply) { store in
+            let index = store.game.moves.count
+            guard index < puzzle.solution.count, let move = Move(uci: puzzle.solution[index]),
+                  let event = store.apply(move) else { return }
+            store.save()
+            store.emit(event)
+        }
+    }
+
+    /// Yanlış hamleden sonra yalnız o hamle geri alınır; diğer durumlarda bulmaca baştan başlar.
+    public func retryPuzzle() {
+        guard isPuzzle, !game.moves.isEmpty else { return }
+        let count = puzzleStatus == .wrong ? 1 : game.moves.count
+        stopEverything()
+        viewedPly = nil
+        changeGame { $0.undo(count) }
+        puzzleStatus = .solving
+        save()
+        emit(.undo)
+    }
+
+    public func exitPuzzle() {
+        guard isPuzzle, let match = parkedMatch else { return }
+        stopEverything()
+        parkedMatch = nil
+        adopt(match, opponent: opponent)
+        save()
+        resume()
+    }
+
+    /// Yerel takvime göre 1970'ten beri gün
+    private var today: Int {
+        let date = now()
+        let seconds = date.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: date))
+        return Int((seconds / 86_400).rounded(.down))
+    }
+
+    // MARK: Olay ve konuşma
+    private func emit(_ event: GameEvent) {
+        lastEvent = ((lastEvent?.id ?? 0) + 1, event)
+        onEvent?(event)
+    }
+
+    /// `minor` replikler ekrandaki balonu bölmez. `fallback` varsa rakip susamaz.
+    private func say(_ event: OpponentEvent, minor: Bool = false, fallback: String? = nil) {
+        guard !isPuzzle, settings.chatterOn || fallback != nil, !minor || speech == nil,
+              let line = opponent.line(for: event, seed: .random(in: .min ... .max)) ?? fallback else { return }
+        speech = line
+        speechTask?.cancel()
+        speechTask = later(timing.speech) { $0.speech = nil }
+    }
+
+    private func silence() {
+        speechTask?.cancel()
+        speech = nil
+    }
+
+    private func later(_ seconds: Double, _ action: @escaping @MainActor (GameStore) -> Void) -> Task<Void, Never> {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+            guard !Task.isCancelled, let self else { return }
+            action(self)
+        }
+    }
+
+    // MARK: Kayıt
+    private var currentMatch: Match {
+        var m = Match(game: game, playerColor: playerColor, opponentID: opponent.id, startedAt: startedAt)
+        m.reviews = reviews
+        m.evaluation = evaluation
+        m.manualFlip = manualFlip
+        m.counted = counted
+        m.ratingChange = ratingChange
+        return m
+    }
+
+    /// Maçı tahtaya koyar; bulmaca modundaysa çıkar.
+    private func adopt(_ match: Match, opponent: Opponent) {
+        mode = .match
+        puzzleStatus = .solving
+        viewedPly = nil
+        playerColor = match.playerColor
+        self.opponent = opponent
+        changeGame { $0 = match.game }
+        reviews = match.reviews
+        pendingReviews = []
+        evaluation = match.evaluation
+        evaluatedPly = nil
+        mood = 0
+        mood = currentMood
+        counted = match.counted
+        ratingChange = match.ratingChange
+        startedAt = match.startedAt
+        openingName = OpeningBook.name(for: game)
+        // `didSet` kaydı tetikleyebilir; bu yüzden diğer her şeyden sonra.
+        manualFlip = match.manualFlip
+    }
+
+    private func save() {
+        var progress: PuzzleProgress?
+        if case .puzzle(let puzzle) = mode, puzzleStatus != .solved {
+            let moves = puzzleStatus == .wrong ? game.moves.dropLast() : game.moves[...]
+            progress = PuzzleProgress(id: puzzle.id, moves: moves.map(\.uci))
+        }
+        file.save(SavedState(match: parkedMatch ?? currentMatch, puzzle: progress, stats: stats))
+    }
+
+    private func restore() {
+        guard let state = file.load() else { return }
+        if let saved = state.stats { stats = saved }
+        stats.expireStreak(today: today)
+        guard let match = state.match else { return }
+        adopt(match, opponent: Opponent.with(id: match.opponentID))
+        if let progress = state.puzzle, let puzzle = PuzzleLibrary.all.first(where: { $0.id == progress.id }) {
+            startPuzzle(puzzle, moves: progress.moves)
+        }
+    }
 }

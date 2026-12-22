@@ -1,6 +1,6 @@
 # ChessTab mimarisi
 
-macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık, ağ erişimi ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir.
+macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Tek ağ erişimi, GitHub Releases üzerinden sürüm denetimi ve güncelleme indirmesidir; oyun verisi hiçbir yere gönderilmez.
 
 ## Konsept: Satranç Kıraathanesi
 Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavimlerdir; her birinin gücü, tarzı ve dili farklıdır. Rakip düşünürken çay bardağı dolar. Görsel dil: sıcak, zanaatkâr, sakin (ceviz kakma, İznik çinisi, ebru, mermer). Neon, cam efekti yığını ve genel geçer mor gradyan yok.
@@ -57,3 +57,9 @@ extension Color { init(hex: String) }
 
 ## Kalıcılık
 Her hamleden sonra `~/Library/Application Support/ChessTab/state.json` atomik yazılır; bozuksa `state.backup.json` denenir. Kayıt, konum değil **başlangıç FEN + UCI hamleler**dir; böylece geri alma, üç tekrar ve zaman makinesi yeniden açılışta da çalışır.
+
+## Güncelleme
+Tek sürüm kaynağı kökteki `VERSION` dosyasıdır. `v*` etiketi `release.yml` akışını çalıştırır; akış uygulamayı derler, test eder ve `ChessTab.zip`i GitHub Releases'e koyar.
+- `ChessPlay/UpdateCore.swift`: sürüm karşılaştırma ve GitHub yanıtını çözme (her platformda test edilir)
+- `ChessTab/Update/Updater.swift`: `@MainActor @Observable final class Updater` – denetle, indir, doğrula, yerine koy, yeniden başlat
+- `ChessTab/Update/UpdateViews.swift`: `UpdateBanner(updater:)` ve `UpdateSettingsRow(updater:)`

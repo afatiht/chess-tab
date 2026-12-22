@@ -1,0 +1,171 @@
+import AppKit
+import ChessCore
+import ChessPlay
+import SwiftUI
+
+enum Screen: Hashable { case game, newGame, settings, stats }
+
+@MainActor struct RootView: View {
+    let store: GameStore
+    let settings: AppSettings
+    let panel: PanelState
+
+    @State private var screen: Screen
+    @State private var celebrations = 0
+    @State private var resultCard: ResultCardState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(store: GameStore, settings: AppSettings, panel: PanelState, initialScreen: Screen? = nil) {
+        self.store = store
+        self.settings = settings
+        self.panel = panel
+        let isUntouched = store.mode == .match && store.game.moves.isEmpty
+            && store.game.startFEN == Position.startFEN && store.result == nil
+        _screen = State(initialValue: initialScreen ?? (isUntouched ? .newGame : .game))
+        _resultCard = State(initialValue: ResultCardState(store: store))
+    }
+
+    var body: some View {
+        let theme = BoardTheme.with(id: settings.themeID)
+        VStack(spacing: 0) {
+            UpdateBanner(updater: panel.updater)
+            ZStack(alignment: .top) {
+                currentScreen
+                    .transition(screenTransition)
+            }
+            .frame(height: PanelMetrics.contentHeight(settings), alignment: .top)
+        }
+        .frame(width: PanelMetrics.contentWidth(settings))
+        .padding(PanelMetrics.padding)
+        .background(theme.background)
+        .overlay {
+            CelebrationView(trigger: celebrations).allowsHitTesting(false)
+        }
+        .background { shortcuts }
+        .foregroundStyle(theme.text)
+        .tint(theme.accent)
+        .environment(\.boardTheme, theme)
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
+        .environment(\.locale, Locale(identifier: "tr_TR"))
+        .onChange(of: store.lastEvent?.id) { _, _ in
+            guard let event = store.lastEvent?.event else { return }
+            if event == .win || event == .puzzleSolved { celebrations += 1 }
+        }
+        .onChange(of: panel.requestedScreen, initial: true) { _, requested in
+            guard let requested else { return }
+            navigate(requested)
+            panel.requestedScreen = nil
+        }
+        .task(id: matchOutcome) { await presentResult() }
+    }
+
+    // MARK: Ekranlar
+
+    @ViewBuilder private var currentScreen: some View {
+        switch screen {
+        case .game:
+            GameScreen(store: store, settings: settings, panel: panel, resultCard: $resultCard, navigate: navigate)
+        case .newGame:
+            NewGameScreen(store: store, settings: settings, navigate: navigate)
+        case .settings:
+            SettingsScreen(store: store, settings: settings, panel: panel, navigate: navigate)
+        case .stats:
+            StatsScreen(store: store, navigate: navigate)
+        }
+    }
+
+    private var screenTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(x: 0, y: 10)), removal: .opacity)
+    }
+
+    private func navigate(_ target: Screen) {
+        // Yeni oyun ekranı maçın durumunu gösterir; bulmacadaysak önce masaya döneriz.
+        if target == .newGame, store.mode != .match { store.exitPuzzle() }
+        withAnimation(.easeInOut(duration: 0.24)) { screen = target }
+    }
+
+    // MARK: Oyun sonu kartı
+
+    private var matchOutcome: MatchOutcome {
+        MatchOutcome(isMatch: store.mode == .match, result: store.result)
+    }
+
+    private func presentResult() async {
+        guard store.mode == .match else { return }
+        guard let result = store.result else {
+            resultCard = ResultCardState(store: store)
+            return
+        }
+        guard resultCard.presented != result else { return }
+        resultCard.presented = result
+        // Son hamlenin tahtada görülmesine izin ver.
+        try? await Task.sleep(for: .seconds(1.1))
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) {
+            resultCard.isVisible = true
+        }
+    }
+
+    // MARK: Klavye
+
+    private var shortcuts: some View {
+        ZStack {
+            KeyCommand("Yeni oyun", key: "n") { navigate(.newGame) }
+            KeyCommand("Sabitle", key: "p") { panel.togglePin() }
+            KeyCommand("Ayarlar", key: ",") { navigate(.settings) }
+            KeyCommand("Kapat", key: "w") { panel.close() }
+            KeyCommand("Çık", key: "q") { NSApplication.shared.terminate(nil) }
+            if screen == .game { gameShortcuts }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var gameShortcuts: some View {
+        Group {
+            KeyCommand("Geri al", key: "z") { if store.canUndo { store.undo() } }
+            KeyCommand("İpucu", key: "i") { if store.isPlayerTurn && store.isLive { store.requestHint() } }
+            KeyCommand("Tahtayı çevir", key: "f") { store.manualFlip.toggle() }
+            KeyCommand("Önceki hamle", key: "[") { store.stepBack() }
+            KeyCommand("Sonraki hamle", key: "]") { store.stepForward() }
+            KeyCommand("Canlı konum", key: "l") { store.goLive() }
+        }
+    }
+}
+
+struct ResultCardState {
+    var isVisible: Bool
+    var presented: GameResult?
+
+    @MainActor init(store: GameStore) {
+        let result = store.mode == .match ? store.result : nil
+        isVisible = result != nil
+        presented = result
+    }
+}
+
+private struct MatchOutcome: Equatable {
+    let isMatch: Bool
+    let result: GameResult?
+}
+
+/// Görünmeyen ⌘ kısayolu.
+@MainActor private struct KeyCommand: View {
+    let title: String
+    let key: KeyEquivalent
+    let action: () -> Void
+
+    init(_ title: String, key: KeyEquivalent, action: @escaping () -> Void) {
+        self.title = title
+        self.key = key
+        self.action = action
+    }
+
+    var body: some View {
+        Button(title, action: action)
+            .keyboardShortcut(key, modifiers: .command)
+            .buttonStyle(.plain)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+    }
+}

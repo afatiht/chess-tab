@@ -1,0 +1,161 @@
+import AppKit
+import ChessCore
+import ChessPlay
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private let settings = AppSettings()
+    private let state = PanelState()
+    private lazy var store = GameStore(settings: settings)
+    private lazy var sound = SoundPlayer(settings: settings)
+    private lazy var hotKey = HotKey { [weak self] in self?.panelController?.toggle() }
+
+    private var statusItem: StatusItemController?
+    private var panelController: PanelController?
+    private var hotKeyLoop: ObservationLoop?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMainMenu()
+
+        let status = StatusItemController(
+            store: store, settings: settings, state: state,
+            onToggle: { [weak self] in self?.panelController?.toggle() },
+            menu: { [weak self] in self?.makeStatusMenu() ?? NSMenu() })
+        statusItem = status
+        panelController = PanelController(store: store, settings: settings, state: state,
+                                          statusFrame: { [weak status] in status?.screenFrame })
+
+        store.onEvent = { [sound] event in sound.play(event) }
+        store.resume()
+
+        hotKeyLoop = ObservationLoop { [settings, hotKey] in hotKey.isEnabled = settings.hotkeyOn }
+
+        state.updater.willRelaunch = { [store] in store.saveNow() }
+        state.updater.start()
+
+        if let name = SingleInstance.showRequest {
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(showRequested(_:)), name: name, object: nil,
+                suspensionBehavior: .deliverImmediately)
+        }
+        openAtLaunch()
+    }
+
+    /// Sabitli panel kaldığı yerde açılır. İlk açılışta da panel gösterilir ki uygulama fark edilsin.
+    private func openAtLaunch() {
+        let defaults = UserDefaults.standard
+        let isFirstLaunch = !defaults.bool(forKey: "hasLaunched")
+        defaults.set(true, forKey: "hasLaunched")
+        guard state.isPinned || isFirstLaunch else { return }
+        // Durum simgesinin ekrandaki yeri ancak biraz sonra kesinleşir.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.panelController?.show(takingFocus: isFirstLaunch)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { store.saveNow() }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Çalışırken Finder'dan ya da Launchpad'den yeniden açma
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panelController?.show()
+        return false
+    }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    @objc private func showRequested(_ notification: Notification) { panelController?.show() }
+
+    // MARK: Eylemler
+
+    private func open(_ screen: Screen) {
+        state.requestedScreen = screen
+        panelController?.show()
+    }
+
+    @objc private func togglePanel(_ sender: Any?) { panelController?.toggle() }
+    @objc private func closePanel(_ sender: Any?) { panelController?.hide() }
+    @objc private func openNewGame(_ sender: Any?) { open(.newGame) }
+    @objc private func openSettings(_ sender: Any?) { open(.settings) }
+
+    @objc private func togglePin(_ sender: Any?) {
+        state.togglePin()
+        // Sabitleme panel kapalıyken istenmişse sonucu görünür olsun.
+        if state.isPinned { panelController?.show() }
+    }
+
+    @objc private func openDailyPuzzle(_ sender: Any?) {
+        let puzzle = store.dailyPuzzle
+        if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
+        open(.game)
+    }
+
+    @objc private func undoMove(_ sender: Any?) { store.undo() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(undoMove(_:)) ? store.canUndo : true
+    }
+
+    // MARK: Menüler
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    /// Sağ tıklama menüsü; her açılışta güncel durumla kurulur.
+    private func makeStatusMenu() -> NSMenu {
+        let menu = NSMenu()
+
+        let toggle = item(state.isVisible ? "Kapat" : "Aç", #selector(togglePanel(_:)))
+        if settings.hotkeyOn {
+            toggle.keyEquivalent = "s"
+            toggle.keyEquivalentModifierMask = [.option, .command]
+        }
+        menu.addItem(toggle)
+
+        let pin = item("Sabitle", #selector(togglePin(_:)))
+        pin.state = state.isPinned ? .on : .off
+        menu.addItem(pin)
+
+        menu.addItem(.separator())
+        menu.addItem(item("Yeni oyun…", #selector(openNewGame(_:))))
+        let puzzle = item("Günün bulmacası", #selector(openDailyPuzzle(_:)))
+        puzzle.state = store.isDailySolved ? .on : .off
+        menu.addItem(puzzle)
+
+        menu.addItem(.separator())
+        menu.addItem(item("Ayarlar…", #selector(openSettings(_:))))
+        menu.addItem(NSMenuItem(title: "Çıkış", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
+        return menu
+    }
+
+    /// Dock'suz uygulamada görünmez; panel odaktayken klavye kısayollarını taşır.
+    private func makeMainMenu() -> NSMenu {
+        let app = NSMenu(title: "ChessTab")
+        app.addItem(item("Ayarlar…", #selector(openSettings(_:)), key: ","))
+        app.addItem(item("Kapat", #selector(closePanel(_:)), key: "w"))
+        app.addItem(NSMenuItem(title: "Çıkış", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        let game = NSMenu(title: "Oyun")
+        game.addItem(item("Yeni oyun…", #selector(openNewGame(_:)), key: "n"))
+
+        let edit = NSMenu(title: "Düzen")
+        edit.addItem(item("Geri al", #selector(undoMove(_:)), key: "z"))
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Kes", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Kopyala", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Yapıştır", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Tümünü seç", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+
+        let main = NSMenu()
+        for menu in [app, game, edit] {
+            let holder = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+            holder.submenu = menu
+            main.addItem(holder)
+        }
+        return main
+    }
+}

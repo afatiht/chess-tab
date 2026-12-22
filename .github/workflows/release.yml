@@ -1,0 +1,66 @@
+name: Sürüm yayımla
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Etiket VERSION ile aynı mı
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION 1.2.3 biçiminde olmalı"; exit 1
+          fi
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "::error::Etiket ile VERSION uyuşmuyor (beklenen: v$version)"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Testler
+        run: swift test
+
+      - name: Uygulamayı paketle
+        run: bash scripts/build-app.sh
+
+      # Kullanıcının indireceği arşivin kendisi denetlenir
+      - name: Paketi doğrula
+        run: |
+          out="$RUNNER_TEMP/dogrula"
+          mkdir -p "$out"
+          ditto -x -k dist/ChessTab.zip "$out"
+          app="$out/ChessTab.app"
+          built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          if [[ "$built" != "$VERSION" ]]; then
+            echo "::error::Paketteki sürüm yanlış: $built"; exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
+
+      - name: GitHub sürümünü oluştur
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > "$RUNNER_TEMP/notlar.md" <<'NOTLAR'
+          ## Kurulum
+          1. `ChessTab.zip` dosyasını indirip açın, ChessTab’ı **Uygulamalar** klasörüne taşıyın.
+          2. Uygulama Apple tarafından onaylanmadığı (noter onaysız) için macOS ilk açılışı engeller. Bir kez açmayı deneyin, ardından **Sistem Ayarları > Gizlilik ve Güvenlik** bölümünde **Yine de Aç** düğmesine basın.
+
+          ChessTab zaten kuruluysa ayarlardaki **Şimdi denetle** ile uygulama içinden güncelleyebilirsiniz.
+
+          NOTLAR
+          gh release create "$TAG" dist/ChessTab.zip --verify-tag --title "ChessTab $VERSION" \
+            --notes-file "$RUNNER_TEMP/notlar.md" --generate-notes

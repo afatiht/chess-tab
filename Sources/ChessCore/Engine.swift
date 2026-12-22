@@ -1,3 +1,5 @@
+import Foundation
+
 public struct SearchLimits: Sendable {
     public var maxDepth: Int
     public var moveTime: Double
@@ -27,15 +29,26 @@ public struct SearchResult: Sendable {
 /// Eşzamanlı (bloklayan) arama; çağıran arka planda çalıştırır. Bir örnek aynı anda tek arama yapar (içeride kilitli).
 public final class ChessEngine: @unchecked Sendable {
     public static let mateScore = 100_000
-    public init(hashMB: Int = 32) {}
+    private let lock = NSLock()
+    private let searcher: EngineSearcher
+    public init(hashMB: Int = 32) { searcher = EngineSearcher(hashMB: hashMB) }
 
     /// `history`: position'dan önceki konumlar (tekrar tespiti için).
     public func search(_ position: Position, history: [Position] = [], limits: SearchLimits, multiPV: Int = 1,
                        isCancelled: @escaping @Sendable () -> Bool = { false }) -> SearchResult {
-        SearchResult(lines: position.legalMoves().prefix(multiPV).map { ScoredMove(move: $0, score: 0, pv: [$0]) }, depth: 1, nodes: 1)
+        lock.lock()
+        defer { lock.unlock() }
+        return searcher.run(position, history: history, limits: limits, multiPV: multiPV, isCancelled: isCancelled)
     }
     /// Hamle sırası olan tarafın gözünden durağan değerlendirme (santipiyon).
-    public static func evaluate(_ position: Position) -> Int { 0 }
+    public static func evaluate(_ position: Position) -> Int {
+        evaluationLock.lock()
+        defer { evaluationLock.unlock() }
+        evaluator.board.load(position)
+        return evaluator.evaluate()
+    }
+    private static let evaluationLock = NSLock()
+    private static let evaluator = EngineEvaluator(board: EngineBoard())
     /// Mat skoruysa tam hamle sayısı; mat eden için +, yenen için -.
     public static func mateDistance(_ score: Int) -> Int? {
         guard abs(score) > mateScore - 1000 else { return nil }

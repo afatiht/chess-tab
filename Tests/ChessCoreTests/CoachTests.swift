@@ -1,0 +1,241 @@
+import XCTest
+@testable import ChessCore
+
+final class CoachTests: XCTestCase {
+    private static let engine = ChessEngine(hashMB: 16)
+
+    private func game(_ fen: String, _ sans: String...) -> Game {
+        var game = Game(position: Position(fen: fen)!)
+        for san in sans {
+            guard let move = game.position.move(parsing: san), game.play(move) else {
+                XCTFail("\(san) oynanamadı: \(fen)")
+                break
+            }
+        }
+        return game
+    }
+    private func review(_ game: Game, time: Double = 0.6, file: StaticString = #filePath, line: UInt = #line) throws -> MoveReview {
+        let r = try XCTUnwrap(Coach.reviewLastMove(of: game, engine: Self.engine, moveTime: time), file: file, line: line)
+        check(r, file: file, line: line)
+        return r
+    }
+    private func check(_ r: MoveReview, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue((0...100).contains(r.loss), file: file, line: line)
+        XCTAssertFalse(r.comment.isEmpty, file: file, line: line)
+        XCTAssertLessThanOrEqual(r.comment.count, 110, r.comment, file: file, line: line)
+        XCTAssertFalse(r.comment.contains("  ") || r.comment.contains(": ."), r.comment, file: file, line: line)
+        XCTAssertTrue(r.comment.hasSuffix("."), r.comment, file: file, line: line)
+        XCTAssertNotNil(r.bestUCI, file: file, line: line)
+        XCTAssertNotNil(r.bestSAN, file: file, line: line)
+    }
+
+    // MARK: Sayılar
+
+    func testWinProbability() {
+        XCTAssertEqual(Coach.winProbability(0), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(Coach.winProbability(100) + Coach.winProbability(-100), 1, accuracy: 1e-9)
+        XCTAssertGreaterThan(Coach.winProbability(300), Coach.winProbability(200))
+        XCTAssertLessThan(Coach.winProbability(3000), 1)
+        XCTAssertEqual(Coach.winProbability(ChessEngine.mateScore - 5), 1)
+        XCTAssertEqual(Coach.winProbability(5 - ChessEngine.mateScore), 0)
+    }
+
+    func testAccuracy() {
+        XCTAssertEqual(Coach.accuracy(losses: []), 100)
+        XCTAssertEqual(Coach.accuracy(losses: [0, 0, 0]), 100, accuracy: 0.001)
+        XCTAssertEqual(Coach.accuracy(losses: [100]), 0, accuracy: 0.001)
+        XCTAssertGreaterThan(Coach.accuracy(losses: [0, 5]), Coach.accuracy(losses: [0, 30]))
+        XCTAssertTrue((0...100).contains(Coach.accuracy(losses: [-4, 250])))
+    }
+
+    func testTurkishSAN() {
+        let pairs = ["Nf3": "Af3", "Kxe2": "Şxe2", "Qh5+": "Vh5+", "Rad1": "Kad1", "Bb5": "Fb5", "bxc3": "bxc3",
+                     "O-O-O": "O-O-O", "exd8=Q#": "exd8=V#", "e8=N": "e8=A", "e8=R": "e8=K", "e8=B": "e8=F", "": ""]
+        for (san, turkish) in pairs { XCTAssertEqual(turkishSAN(san), turkish) }
+    }
+
+    // MARK: Oyun sonları
+
+    func testDeliveredMateIsBestForBothColours() throws {
+        let white = try review(game("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "Ra8#"))
+        XCTAssertEqual(white.quality, .best)
+        XCTAssertEqual(white.loss, 0)
+        XCTAssertEqual(white.evaluation, ChessEngine.mateScore)
+        let black = try review(game(Position.startFEN, "f3", "e5", "g4", "Qh4#"))
+        XCTAssertEqual(black.quality, .best)
+        XCTAssertEqual(black.evaluation, -ChessEngine.mateScore)
+        XCTAssertTrue(black.comment.hasPrefix("Mat!"))
+    }
+
+    func testStalemateFromWinningIsBlunder() throws {
+        let r = try review(game("7k/8/6K1/8/8/8/8/5Q2 w - - 0 1", "Qf7"))
+        XCTAssertEqual(r.quality, .blunder)
+        XCTAssertEqual(r.loss, 50, accuracy: 1)
+        XCTAssertEqual(r.evaluation, 0)
+        XCTAssertTrue(r.comment.hasPrefix("Pat!"), r.comment)
+    }
+
+    func testRepetitionFromWinningIsBlunder() throws {
+        let g = game("3q2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1", "Qd7", "Kf1", "Qd8", "Kg1", "Qd7", "Kf1", "Qd8", "Kg1")
+        XCTAssertEqual(g.result, .draw(.repetition))
+        // Zor durumdaki beyaz üç tekrarla kurtuldu.
+        XCTAssertNotEqual(try review(g).quality, .blunder)
+        var other = game("3q2k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1", "Kf1", "Qd7", "Kg1", "Qd8", "Kf1", "Qd7", "Kg1")
+        XCTAssertTrue(other.play(Move(uci: "d7d8")!))
+        let r = try review(other)
+        XCTAssertEqual(r.quality, .blunder)
+        XCTAssertTrue(r.comment.contains("tekrar"), r.comment)
+    }
+
+    func testResignationDoesNotChangeReview() throws {
+        var g = game("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "Rd8#")
+        XCTAssertEqual(try review(g).quality, .best)
+        g = game("4k3/8/8/3q4/8/8/8/3QK3 w - - 0 1", "Qxd5")
+        g.resign(.black)
+        let r = try review(g)
+        XCTAssertEqual(r.quality, .best)
+        XCTAssertGreaterThan(r.evaluation, 500)
+    }
+
+    func testForcedMoveIsGood() throws {
+        let r = try review(game("kr6/8/8/8/8/8/7q/7K w - - 0 1", "Kxh2"))
+        XCTAssertEqual(r.quality, .good)
+        XCTAssertEqual(r.comment, "Tek yasal hamle buydu; başka seçeneğin yoktu.")
+        XCTAssertLessThan(r.evaluation, -300)
+    }
+
+    func testNilWithoutMoveOrWhenCancelled() {
+        XCTAssertNil(Coach.reviewLastMove(of: Game(), engine: Self.engine))
+        let g = game(Position.startFEN, "a3")
+        XCTAssertNil(Coach.reviewLastMove(of: g, engine: Self.engine, isCancelled: { true }))
+    }
+
+    // MARK: Nitelik ve yorum
+
+    func testBookMove() throws {
+        let r = try review(game(Position.startFEN, "e4", "c5"))
+        XCTAssertEqual(r.quality, .book)
+        XCTAssertEqual(r.loss, 0)
+        XCTAssertTrue(r.comment.contains("Sicilya"), r.comment)
+    }
+
+    func testMissedMate() throws {
+        let one = try review(game("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "Rb1"))
+        XCTAssertEqual(one.comment, "Tek hamlede mat kaçtı: Ka8#.")
+        XCTAssertGreaterThanOrEqual(one.loss, 5)
+        let blackMiss = try review(game("r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1", "Kf8"))
+        XCTAssertEqual(blackMiss.comment, "Tek hamlede mat kaçtı: Ka1#.")
+        XCTAssertLessThan(blackMiss.evaluation, -300)
+    }
+
+    func testAllowedMate() throws {
+        let r = try review(game(Position.startFEN, "f3", "e5", "g4"))
+        XCTAssertEqual(r.quality, .blunder)
+        XCTAssertTrue(r.comment.hasPrefix("Rakibe tek hamlede mat fırsatı verdin: Vh4#."), r.comment)
+        XCTAssertLessThan(r.evaluation, -99_000)
+    }
+
+    func testHangingPieceForBothColours() throws {
+        let white = try review(game("rnbqkbnr/ppp2ppp/8/3pp3/4P3/5Q2/PPPP1PPP/RNB1KBNR w KQkq - 0 3", "Qg4"))
+        XCTAssertEqual(white.quality, .blunder)
+        XCTAssertTrue(white.comment.hasPrefix("Vezirin g4 karesinde savunmasız kaldı."), white.comment)
+        XCTAssertLessThan(white.evaluation, -300)
+        let black = try review(game("rnbqk1nr/pppp1ppp/8/2b1p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R b KQkq - 0 3", "Bxf2"))
+        XCTAssertEqual(black.quality, .blunder)
+        XCTAssertGreaterThan(black.evaluation, 100)
+        XCTAssertTrue(black.comment.hasPrefix("Değişim zararına: bir piyon alıp filini veriyorsun."), black.comment)
+    }
+
+    func testMissedCapture() throws {
+        let r = try review(game("4k3/ppp2ppp/8/3r4/8/2N5/PPP2PPP/4K3 w - - 0 1", "a3"))
+        XCTAssertEqual(r.comment, "d5 karesindeki kale bedavaydı: Axd5.")
+        XCTAssertEqual(r.bestSAN, "Nxd5")
+        XCTAssertEqual(r.bestUCI, "c3d5")
+        XCTAssertEqual(r.quality, .blunder)
+    }
+
+    func testMissedAndPlayedFork() throws {
+        let fen = "r3k3/ppp2ppp/8/3N4/8/8/PPP2PPP/4K3 w - - 0 1"
+        let missed = try review(game(fen, "a3"))
+        XCTAssertEqual(missed.comment, "Şu daha iyiydi: Axc7+, şahı ve kaleyi birden vuran bir çatal kuruyordu.")
+        let played = try review(game("r3k3/p4ppp/8/3N4/8/8/PPP2PPP/4K3 w - - 0 1", "Nc7"))
+        XCTAssertEqual(played.quality, .best)
+        XCTAssertEqual(played.comment, "Güzel çatal: rakibin şahı ve kalesi aynı anda tehdit altında.")
+    }
+
+    func testAllowedFork() throws {
+        let r = try review(game("r3k3/p4ppp/8/3N4/8/8/PPP2PPP/4K3 b q - 0 1", "a6"))
+        XCTAssertTrue(r.comment.hasPrefix("Ac7+ çatalına izin verdin: şahını ve kaleni birden vuruyor."), r.comment)
+    }
+
+    func testBestCapture() throws {
+        let r = try review(game("4k3/ppp2ppp/8/3r4/8/2N5/PPP2PPP/4K3 w - - 0 1", "Nxd5"))
+        XCTAssertEqual(r.quality, .best)
+        XCTAssertEqual(r.comment, "Rakibin savunmasız kalesini bedavaya aldın.")
+    }
+
+    func testBrilliantSacrifice() throws {
+        // Boğma matı: vezir fedası zorlar.
+        let smothered = "r4r1k/6pp/7N/8/2Q5/8/5PPP/6K1 w - - 0 1"
+        let r = try review(game(smothered, "Qg8"), time: 1)
+        XCTAssertEqual(r.quality, .brilliant, r.comment)
+        XCTAssertEqual(r.comment, "Vezir fedası matı zorluyor: en geç 1 hamlede mat.")
+    }
+
+    func testNoFalseBrilliant() throws {
+        // Eşit vezir değişimi, sıradan alış ve zaten kazanılmış konumda gösteriş feda değildir.
+        for (fen, san) in [("3qk3/8/8/8/8/8/8/3QK3 w - - 0 1", "Qxd8"),
+                           ("4k3/ppp2ppp/8/3r4/8/2N5/PPP2PPP/4K3 w - - 0 1", "Nxd5"),
+                           ("6k1/5ppp/8/8/8/8/1Q3PPP/RR4K1 w - - 0 1", "Qb8")] {
+            XCTAssertNotEqual(try review(game(fen, san)).quality, .brilliant, fen)
+        }
+    }
+
+    // MARK: Taktik yardımcıları
+
+    func testExchange() {
+        func value(_ fen: String, _ square: String) -> Int { Tactics.exchange(on: Square(square)!, in: Position(fen: fen)!) }
+        XCTAssertEqual(value("4k3/8/2p5/3p4/8/2N5/8/4K3 w - - 0 1", "d5"), 0)
+        XCTAssertEqual(value("4k3/8/2p5/3r4/8/2N5/8/4K3 w - - 0 1", "d5"), 2)
+        XCTAssertEqual(value("4k3/8/8/3r4/8/2N5/8/4K3 w - - 0 1", "d5"), 5)
+        // Açmazdaki at alamaz; arkadan destekleyen kale hesaba girer.
+        XCTAssertEqual(value("4k3/4r3/8/3r4/8/4N3/8/4K3 w - - 0 1", "d5"), 0)
+        XCTAssertEqual(value("3rk3/8/8/3p4/8/8/3R4/3RK3 w - - 0 1", "d5"), 1)
+    }
+
+    func testPin() {
+        let p = Position(fen: "4k3/8/2n5/1B6/8/8/8/4K3 b - - 0 1")!
+        XCTAssertEqual(Tactics.pin(by: Square("b5")!, in: p), Square("c6"))
+        let hanging = Position(fen: "4k3/8/p1n5/1B6/8/8/8/4K3 b - - 0 1")!
+        XCTAssertNil(Tactics.pin(by: Square("b5")!, in: hanging))
+    }
+
+    // MARK: Uçtan uca
+
+    func testReviewsOfErraticGamesStayWellFormed() throws {
+        let show = ProcessInfo.processInfo.environment["COACH_PRINT"] != nil
+        var seed: UInt64 = 7
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(n))
+        }
+        for _ in 0..<(show ? 6 : 2) {
+            var g = Game()
+            while g.result == nil, g.moves.count < (show ? 90 : 30) {
+                let legal = g.position.legalMoves()
+                let strong = Self.engine.search(g.position, limits: SearchLimits(moveTime: 0.01)).best!.move
+                XCTAssertTrue(g.play(next(4) == 0 ? legal[next(legal.count)] : strong))
+                let r = try review(g, time: show ? 0.15 : 0.03)
+                if r.quality == .best || r.quality == .brilliant { XCTAssertEqual(r.bestUCI, g.lastMove?.uci) }
+                if show { print("#", g.positions[g.moves.count - 1].fen, "|", turkishSAN(g.sans.last!), r.quality, Int(r.loss), r.evaluation, "|", r.comment) }
+            }
+        }
+    }
+
+    func testTimeBudget() throws {
+        let g = game("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "a3")
+        let start = Date()
+        _ = try review(g, time: 0.4)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.8)
+    }
+}
