@@ -62,23 +62,11 @@ jobs:
           screencapture -x dmg.png || true
           hdiutil detach /Volumes/ChessTab -force
 
-      # Geçici karşılaştırma: tek çözünürlüklü PNG ve sistemin kendi resmiyle arka plan
-      - name: Arka plan karşılaştırması
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          python3 -m venv v && v/bin/pip install -q dmgbuild==1.6.5
-          mkdir -p tek && cp Resources/dmg/arka-plan.png tek/a.png
-          sed 's#^background = .*#background = os.path.join(root, "tek/a.png")#' scripts/dmg-settings.py > tek/s.py
-          v/bin/dmgbuild -s tek/s.py -D app="$PWD/dist/ChessTab.app" -D root="$PWD" TekPNG tek/t.dmg
-          hdiutil attach tek/t.dmg; sleep 2; open /Volumes/TekPNG; sleep 10; screencapture -x dmg-tek.png
-          ls -la /Volumes/TekPNG; file /Volumes/TekPNG/.background*; hdiutil detach /Volumes/TekPNG -force
-
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
           name: dmg-goruntusu
-          path: dmg*.png
+          path: dmg.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@v6
         if: always()
