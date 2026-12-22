@@ -48,6 +48,7 @@ jobs:
           fi
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
+          ./scripts/make-dmg.sh "$app" dist/ChessTab.dmg
 
       - name: GitHub sürümünü oluştur
         env:
@@ -56,7 +57,7 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/notlar.md" <<'NOTLAR'
           ## Kurulum
-          1. `ChessTab.zip` dosyasını indirip aç, ChessTab’ı **Uygulamalar** klasörüne taşı.
+          1. `ChessTab.dmg` dosyasını indirip aç, ChessTab’ı **Uygulamalar** klasörüne sürükle. (`ChessTab.zip` uygulama içi güncelleme içindir.)
           2. Uygulama Apple tarafından onaylanmadığı (noter onaysız) için macOS ilk açılışı engeller. Bir kez açmayı dene, ardından **Sistem Ayarları > Gizlilik ve Güvenlik** bölümünde **Yine de Aç** düğmesine bas.
 
           ChessTab zaten kuruluysa ayarlardaki **Şimdi denetle** ile uygulama içinden güncelleyebilirsin.
@@ -64,9 +65,9 @@ jobs:
           NOTLAR
           # Sürüm GitHub sitesinden açıldıysa paket ona eklenir, yalnız etiket geldiyse sürüm oluşturulur
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/ChessTab.zip --clobber
+            gh release upload "$TAG" dist/ChessTab.dmg dist/ChessTab.zip --clobber
             gh release edit "$TAG" --title "ChessTab $VERSION" --notes-file "$RUNNER_TEMP/notlar.md"
           else
-            gh release create "$TAG" dist/ChessTab.zip --verify-tag --title "ChessTab $VERSION" \
+            gh release create "$TAG" dist/ChessTab.dmg dist/ChessTab.zip --verify-tag --title "ChessTab $VERSION" \
               --notes-file "$RUNNER_TEMP/notlar.md" --generate-notes
           fi

@@ -1,0 +1,31 @@
+name: Sürüme DMG ekle
+# Yayımlanmış bir sürümün ChessTab.zip dosyasından, aynı uygulamayla DMG üretir.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Sürüm etiketi
+        default: v1.0.0
+        required: true
+permissions:
+  contents: write
+jobs:
+  dmg:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Geçersiz etiket"; exit 1; }
+          mkdir -p dist
+          gh release download "$TAG" --pattern ChessTab.zip --dir dist
+          ditto -x -k dist/ChessTab.zip dist
+          codesign --verify --deep --strict dist/ChessTab.app
+          ./scripts/make-dmg.sh
+          gh release upload "$TAG" dist/ChessTab.dmg --clobber

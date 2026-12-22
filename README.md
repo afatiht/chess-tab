@@ -27,8 +27,8 @@ macOS 14 (Sonoma) veya üstü gerekir. Apple silicon ve Intel Mac'lerde çalış
 
 ### Hazır sürüm
 
-1. [Sürümler sayfasından](https://github.com/afatiht/chess-tab/releases/latest) `ChessTab.zip` dosyasını indirip açın.
-2. `ChessTab.app` dosyasını **Uygulamalar** klasörüne taşıyın. Uygulama içinden güncelleme için bu adım gereklidir.
+1. [Sürümler sayfasından](https://github.com/afatiht/chess-tab/releases/latest) `ChessTab.dmg` dosyasını indirip açın.
+2. Açılan pencerede ChessTab'ı **Uygulamalar** klasörüne sürükleyin. Uygulama içinden güncelleme için bu adım gereklidir.
 3. Uygulamayı açın ve aşağıdaki ilk açılış adımını uygulayın.
 
 ### İlk açılışta güvenlik uyarısı
@@ -90,6 +90,7 @@ Uygulamayı kaldırmak için ChessTab'dan çıkıp `ChessTab.app` dosyasını si
 swift test                         # kurallar, motor ve oyun akışı testleri
 swift run ChessTab                 # paketlemeden çalıştırır (yalnızca macOS)
 ./scripts/build-app.sh             # dist/ içine evrensel uygulama ve ChessTab.zip
+./scripts/make-dmg.sh              # dist/ içindeki uygulamadan ChessTab.dmg
 ./scripts/build-app.sh --native    # yalnızca bu Mac'in mimarisi, daha hızlı
 ```
 
