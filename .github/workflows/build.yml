@@ -42,29 +42,6 @@ jobs:
           lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
           iconutil -c iconset "$app/Contents/Resources/AppIcon.icns" -o "$RUNNER_TEMP/AppIcon.iconset"
 
-      # Geçici denetim: ekran kartsız sanal makinede yalın SwiftUI Canvas da çöküyor mu?
-      - name: Metal denetimi
-        run: |
-          cat > "$RUNNER_TEMP/k.swift" <<'K'
-          import AppKit
-          import SwiftUI
-          @main enum K {
-              @MainActor static func main() {
-                  _ = NSApplication.shared
-                  let v = NSHostingView(rootView: Canvas { c, s in
-                      c.fill(Path(ellipseIn: CGRect(origin: .zero, size: s)), with: .linearGradient(Gradient(colors: [.red, .blue]), startPoint: .zero, endPoint: CGPoint(x: 90, y: 90)))
-                  }.frame(width: 100, height: 100))
-                  let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
-                  w.contentView = v
-                  w.orderFrontRegardless()
-                  RunLoop.main.run(until: Date().addingTimeInterval(2))
-                  print("yalın Canvas çalıştı")
-              }
-          }
-          K
-          swiftc -parse-as-library -o "$RUNNER_TEMP/k" "$RUNNER_TEMP/k.swift"
-          "$RUNNER_TEMP/k" || echo "::warning::Yalın Canvas da çöktü (kod $?)"
-
       - uses: actions/upload-artifact@v6
         if: always()
         with:
