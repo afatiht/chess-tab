@@ -33,7 +33,9 @@ jobs:
           persist-credentials: false
 
       - name: Uygulamayı paketle
-        run: ./scripts/build-app.sh
+        run: |
+          ./scripts/build-app.sh
+          ./scripts/make-dmg.sh
 
       - name: Paketi doğrula
         run: |
@@ -46,7 +48,9 @@ jobs:
         if: always()
         with:
           name: ChessTab-uygulama
-          path: dist/ChessTab.zip
+          path: |
+            dist/ChessTab.zip
+            dist/ChessTab.dmg
           if-no-files-found: warn
 
   # Intel sanal makinelerde ekran kartı yok; arayüz Apple silicon üzerinde çalıştırılır
@@ -67,6 +71,20 @@ jobs:
         run: |
           dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots/arayuz"
           find snapshots/arayuz -name '*.png' | grep -q . || { echo "::error::Hiç görüntü üretilmedi"; exit 1; }
+
+      - name: DMG denemesi
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: |
+          mkdir -p snapshots
+          hdiutil attach dist/ChessTab.dmg
+          codesign --verify --deep --strict /Volumes/ChessTab/ChessTab.app
+          [ "$(readlink /Volumes/ChessTab/Uygulamalar)" = /Applications ]
+          sleep 2
+          open /Volumes/ChessTab
+          sleep 6
+          screencapture -x snapshots/dmg.png || true
+          hdiutil detach /Volumes/ChessTab -force
 
       # Görüntü adımı takılsa bile uygulamanın açılıp açılmadığı bilinsin
       - name: Açılış denemesi
