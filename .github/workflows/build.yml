@@ -44,6 +44,12 @@ jobs:
           lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
           iconutil -c iconset "$app/Contents/Resources/AppIcon.icns" -o "$RUNNER_TEMP/AppIcon.iconset"
 
+      # Rastgele anahtarla iki istemciyi gerçek röle üzerinden eşitler
+      - name: Canlı senkron denemesi
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: dist/ChessTab.app/Contents/MacOS/ChessTab --sync-selftest
+
       - name: DMG denemesi
         timeout-minutes: 2
         run: |
@@ -56,10 +62,23 @@ jobs:
           screencapture -x dmg.png || true
           hdiutil detach /Volumes/ChessTab -force
 
+      # Geçici karşılaştırma: tek çözünürlüklü PNG ve sistemin kendi resmiyle arka plan
+      - name: Arka plan karşılaştırması
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          python3 -m venv v && v/bin/pip install -q dmgbuild==1.6.5
+          mkdir -p tek && cp Resources/dmg/arka-plan.png tek/a.png
+          sed 's#^background = .*#background = os.path.join(root, "tek/a.png")#' scripts/dmg-settings.py > tek/s.py
+          v/bin/dmgbuild -s tek/s.py -D app="$PWD/dist/ChessTab.app" -D root="$PWD" TekPNG tek/t.dmg
+          hdiutil attach tek/t.dmg; sleep 2; open /Volumes/TekPNG; sleep 10; screencapture -x dmg-tek.png
+          ls -la /Volumes/TekPNG; file /Volumes/TekPNG/.background*; hdiutil detach /Volumes/TekPNG -force
+
       - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
         with:
           name: dmg-goruntusu
-          path: dmg.png
+          path: dmg*.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@v6
         if: always()
@@ -74,7 +93,7 @@ jobs:
   calistir:
     name: Çalıştır ve görüntüle
     needs: app
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v6
@@ -88,6 +107,15 @@ jobs:
         run: |
           dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots/arayuz"
           find snapshots/arayuz -name '*.png' | grep -q . || { echo "::error::Hiç görüntü üretilmedi"; exit 1; }
+
+      - name: DMG görüntüsü
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          mkdir -p snapshots
+          hdiutil attach dist/ChessTab.dmg; sleep 2; open /Volumes/ChessTab; sleep 8
+          screencapture -x snapshots/dmg.png
+          hdiutil detach /Volumes/ChessTab -force
 
       # Görüntü adımı takılsa bile uygulamanın açılıp açılmadığı bilinsin
       - name: Açılış denemesi
@@ -105,12 +133,6 @@ jobs:
           mkdir -p snapshots
           screencapture -x snapshots/masaustu.png || true
           kill "$pid"
-
-      # Rastgele anahtarla iki istemciyi gerçek röle üzerinden eşitler
-      - name: Canlı senkron denemesi
-        if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: dist/ChessTab.app/Contents/MacOS/ChessTab --sync-selftest
 
       - uses: actions/upload-artifact@v6
         if: always()
