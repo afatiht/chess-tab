@@ -1,6 +1,6 @@
 # ChessTab mimarisi
 
-macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Tek ağ erişimi, GitHub Releases üzerinden sürüm denetimi ve güncelleme indirmesidir; oyun verisi hiçbir yere gönderilmez.
+macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi ikidir: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron. Senkron kapalıyken oyun verisi hiçbir yere gönderilmez.
 
 ## Konsept: Satranç Kıraathanesi
 Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavimlerdir; her birinin gücü, tarzı ve dili farklıdır. Rakip düşünürken çay bardağı dolar. Görsel dil: sıcak, zanaatkâr, sakin (ceviz kakma, İznik çinisi, ebru, mermer). Neon, cam efekti yığını ve genel geçer mor gradyan yok.
@@ -9,7 +9,7 @@ Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavim
 | Modül | İçerik | Platform |
 |---|---|---|
 | `ChessCore` | Kurallar, arama motoru, açılışlar, rakipler, koç, bulmacalar | her yer |
-| `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik | her yer |
+| `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik, senkron çekirdeği | her yer |
 | `ChessTab` | SwiftUI/AppKit arayüz | macOS |
 
 Görünümler durumu yalnızca `GameStore`, `AppSettings` ve `PanelState`ten okur; değişiklik yalnızca `GameStore` niyetleriyle yapılır.
@@ -57,6 +57,26 @@ extension Color { init(hex: String) }
 
 ## Kalıcılık
 Her hamleden sonra `~/Library/Application Support/ChessTab/state.json` atomik yazılır; bozuksa `state.backup.json` denenir. Kayıt, konum değil **başlangıç FEN + UCI hamleler**dir; böylece geri alma, üç tekrar ve zaman makinesi yeniden açılışta da çalışır.
+
+`state.json` ayrıca defteri (`ledger`), cihaz kimliğini ve maçın izini taşır. 1.0.0 kaydında bunlar yoktur; eldeki istatistik toplamı bu cihazın tabanı olur. `stats` alanı yalnız özettir, 1.0.0'ın da okuyabilmesi için yazılır.
+
+## Senkron
+Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başına tek şifreli yük ve artan bir `rev` tutar, `base` tutmayan yazmayı geri çevirir. Bütün karar istemcidedir.
+
+| Dosya | İş |
+|---|---|
+| `ChessPlay/SyncCore.swift` | `SyncKey`, anahtar dosyası, `SyncGame`, `SyncPayload`, `SyncMerge`, röle iletileri |
+| `ChessPlay/SyncLedger.swift` | Biten maçların ve bulmacaların birleşebilir defteri; `PlayerStats` buradan türetilir |
+| `ChessPlay/SyncSession.swift` | Ağdan habersiz durum makinesi: gelen yük + yerel değişiklik → uygula, sor ya da gönder |
+| `ChessTab/Sync/` | `SyncCrypto`, `SyncSocket`, `SyncClient`, görünümler, `--sync-selftest` |
+
+- **İz.** Her hamle, cevap, geri alma ve yeni oyun `trail`e rastgele bir kimlik ekler (son 120). Bir maçın son kimliği ötekinin izindeyse öteki ondan türemiştir ve ileri sarılır. İz maçtan maça sürer. Kısaltılmış izlerde kayıttaki `syncBase` (son ortak kimlik) devreye girer.
+- **Ayrışma.** Ortak noktadan sonra bir tarafta yalnız bilgisayar cevabı varsa (`r…`) o taraf sessizce bırakılır; hiç oynanmamış ya da bitmiş farklı oyun, sürene yer verir. Gerisi `SyncConflict`tir ve kullanıcı seçer. Seçilene dek ortak maça yazılmaz, defter yine paylaşılır. Seçim iki izi de kapsar, diğer Mac'ler ileri sarar.
+- **Cevabı kim hesaplar.** Son değişikliği yapan cihaz (`writer`). Diğerleri düşünme gösterir; 12 saniyede cevap gelmezse devralır.
+- **Defter.** Her cihaz yalnız kendi bölümünü yazar; yüksek `version` ötekini kapsar, bu yüzden eski maçları toplamlara katlamak güvenlidir. Aynı maç iki yerde bittiyse bir kez sayılır. Senkron öncesi puanlar toplanmaz, maç sayısıyla tartılır; sonraki maçların puan değişimi toplanır. Kayıt başka Mac'e kopyalanmış ya da yedekten dönmüşse cihaz yeni kimlik alır.
+- **Boyut.** Yük 60 KB'yi aşarsa önce en eski koç yorumlarının metni düşer.
+- **Şifre.** 160 bitlik anahtardan HKDF-SHA256 ile oda kimliği (`oda`) ve AES-256-GCM anahtarı (`yük`) türetilir; oda kimliği doğrulanan ek veridir. Açılamayan ya da daha yeni sürümden gelen yükün üstüne asla yazılmaz.
+- **Anahtarın yeri.** Anahtar Zinciri yerine 0600 izinli `sync-key` dosyası: uygulama geliştirici kimliğiyle imzalı olmadığından Anahtar Zinciri her güncellemede izin sorardı. Dosyanın varlığı senkronun açık olduğu anlamına gelir.
 
 ## Güncelleme
 Tek sürüm kaynağı kökteki `VERSION` dosyasıdır. `v*` etiketi `release.yml` akışını çalıştırır; akış uygulamayı derler, test eder ve `ChessTab.zip`i GitHub Releases'e koyar.

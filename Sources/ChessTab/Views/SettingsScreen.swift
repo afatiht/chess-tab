@@ -19,6 +19,7 @@ import SwiftUI
                     sound
                     play
                     system
+                    if let sync = panel.sync { SyncSettingsCard(sync: sync) }
                     SettingsCard(title: "Güncelleme") { UpdateSettingsRow(updater: panel.updater) }
                     GameTransferCard(store: store, navigate: navigate)
                     Button { NSApplication.shared.terminate(nil) } label: {
@@ -95,7 +96,7 @@ import SwiftUI
 
 // MARK: Parçalar
 
-@MainActor private struct SettingsCard<Content: View>: View {
+@MainActor struct SettingsCard<Content: View>: View {
     let title: String
     let content: Content
 

@@ -5,7 +5,7 @@ import ChessPlay
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let settings = AppSettings()
     private let state = PanelState()
-    private lazy var store = GameStore(settings: settings)
+    private lazy var store = GameStore(settings: settings, hostTag: HostTag.current)
     private lazy var sound = SoundPlayer(settings: settings)
     private lazy var hotKey = HotKey { [weak self] in self?.panelController?.toggle() }
 
@@ -15,6 +15,8 @@ import ChessPlay
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
+        let sync = SyncClient(store: store)
+        state.sync = sync
 
         let status = StatusItemController(
             store: store, settings: settings, state: state,
@@ -25,6 +27,8 @@ import ChessPlay
                                           statusFrame: { [weak status] in status?.screenFrame })
 
         store.onEvent = { [sound] event in sound.play(event) }
+        // Önce senkron: cevabı başka Mac'in hesapladığı oyunda `resume` beklemeyi bilsin.
+        sync.start()
         store.resume()
 
         hotKeyLoop = ObservationLoop { [settings, hotKey] in hotKey.isEnabled = settings.hotkeyOn }

@@ -6,6 +6,8 @@ import SwiftUI
 /// "Defter": puan, sonuçlar ve seriler.
 @MainActor struct StatsScreen: View {
     let store: GameStore
+    /// Defter başka Mac'lerle ortak
+    let isShared: Bool
     let navigate: (Screen) -> Void
     @Environment(\.boardTheme) private var theme
 
@@ -18,7 +20,7 @@ import SwiftUI
                     RecordCard(stats: store.stats)
                     streaks
                     OpponentRecord(wins: store.stats.winsByOpponent)
-                    ResetRow { store.resetStats() }
+                    ResetRow(isShared: isShared) { store.resetStats() }
                 }
                 .padding(1)
             }
@@ -182,6 +184,7 @@ import SwiftUI
 }
 
 @MainActor private struct ResetRow: View {
+    let isShared: Bool
     let reset: () -> Void
     @State private var isConfirming = false
     @Environment(\.boardTheme) private var theme
@@ -189,7 +192,9 @@ import SwiftUI
     var body: some View {
         VStack(spacing: Gap.s) {
             if isConfirming {
-                Text(verbatim: "Puanın, sonuçların ve serilerin silinecek. Bu geri alınamaz.")
+                Text(verbatim: isShared
+                    ? "Puanın, sonuçların ve serilerin bütün Mac’lerinde silinecek. Bu geri alınamaz."
+                    : "Puanın, sonuçların ve serilerin silinecek. Bu geri alınamaz.")
                     .font(.system(size: 12))
                     .foregroundStyle(theme.secondaryText)
                     .multilineTextAlignment(.center)

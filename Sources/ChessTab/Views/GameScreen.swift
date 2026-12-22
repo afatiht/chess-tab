@@ -94,6 +94,7 @@ import SwiftUI
                 .help("Rakibin düşünüyor")
                 .accessibilityLabel("Rakibin düşünüyor")
                 .accessibilityHidden(!store.isThinking)
+            if let sync = panel.sync { SyncIndicator(sync: sync) { navigate(.settings) } }
             IconButton(symbol: panel.isPinned ? "pin.fill" : "pin",
                        label: panel.isPinned ? "Sabitlemeyi kaldır (⌘P)" : "Sabitle (⌘P)",
                        isActive: panel.isPinned) { panel.togglePin() }

@@ -66,6 +66,12 @@ jobs:
           screencapture -x snapshots/masaustu.png || true
           kill "$pid"
 
+      # Rastgele anahtarla iki istemciyi gerçek röle üzerinden eşitler
+      - name: Canlı senkron denemesi
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: dist/ChessTab.app/Contents/MacOS/ChessTab --sync-selftest
+
       - uses: actions/upload-artifact@v6
         if: always()
         with:

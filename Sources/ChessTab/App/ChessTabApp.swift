@@ -11,6 +11,8 @@ import AppKit
             exit(Snapshot.run(directory: URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)))
         }
 
+        if arguments.contains("--sync-selftest") { exit(SyncSelfTest.run()) }
+
         guard SingleInstance.claim() else { exit(0) }
 
         let app = NSApplication.shared

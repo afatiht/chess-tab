@@ -57,16 +57,4 @@ extension PlayerStats {
         if ratingHistory.count > 500 { ratingHistory.removeFirst(ratingHistory.count - 500) }
         return new - rating
     }
-
-    /// Günün bulmacası çözüldü. Aynı gün ikinci kez sayılmaz.
-    mutating func recordDaily(day: Int) {
-        guard lastPuzzleDay != day else { return }
-        puzzleStreak = lastPuzzleDay == day - 1 ? puzzleStreak + 1 : 1
-        lastPuzzleDay = day
-    }
-
-    /// Bir gün atlandıysa seri sıfırlanır.
-    mutating func expireStreak(today: Int) {
-        if let last = lastPuzzleDay, last < today - 1 { puzzleStreak = 0 }
-    }
 }

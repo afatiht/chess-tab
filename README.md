@@ -12,6 +12,7 @@ Simgeye tıklayın, tahta açılsın; hamlenizi yapıp işinize dönün. Oyun b�
 
 - **Menü çubuğunda**: Dock'ta yer kaplamaz. Paneli sabitleyip diğer pencerelerin üstünde tutabilirsiniz.
 - **Kaldığınız yerden devam**: Son diziliş ve bütün hamle geçmişi her hamlede kaydedilir.
+- **Bilgisayarlar arası canlı senkron**: İsterseniz aynı oyun ve defter bütün Mac'lerinizde birlikte ilerler.
 - **Beyaz, siyah ya da rastgele**: Rengi yeni oyunda siz seçersiniz.
 - **Farklı güçte rakipler**: Taşları yeni öğrenen çıraktan kıraathanenin ustalarına kadar.
 - **Koç**: Hamlelerinizi değerlendirir, hataları kısaca açıklar, isterseniz ipucu verir.
@@ -78,9 +79,30 @@ Taşı sürükleyin ya da önce taşa, sonra gideceği kareye tıklayın. Rakip 
 | <kbd>⌘</kbd> <kbd>W</kbd> | Paneli kapat |
 | <kbd>⌘</kbd> <kbd>Q</kbd> | Uygulamadan çık |
 
+## Bilgisayarlar arası senkron
+
+Kapalı gelir. Açmak için:
+
+1. Bir Mac'te **Ayarlar > Bilgisayarlar arası senkron > Anahtar oluştur** düğmesine basın ve anahtarı kopyalayın.
+2. Diğer Mac'te **Anahtarım var** deyip aynı anahtarı girin.
+
+Hesap açılmaz, ücret ödenmez. İki Mac de açıkken hamle, geri alma ve yeni oyun diğerinde hemen görünür; rakibin cevabını yalnızca hamleyi yaptığınız Mac hesaplar. İnternet yokken oynamaya devam edebilirsiniz, bağlantı gelince eşitlenir. İki Mac'te ayrı ayrı oynadıysanız hangi oyunun süreceği size sorulur; hiçbiri sessizce silinmez. Biten oyunlar ve çözülen bulmacalar tek defterde birleşir. Yarım kalan bulmaca, tema ve ses gibi ayarlar taşınmaz.
+
+**Anahtar gizlidir.** Onu bilen herkes oyununuzu görür ve sizin yerinize oynayabilir. Kaybederseniz açık olan Mac'inizin ayarlarından yeniden kopyalayın. Anahtar, yalnızca sizin okuyabildiğiniz `~/Library/Application Support/ChessTab/sync-key` dosyasında durur; senkronu kapatınca silinir.
+
+### Ne gönderilir
+
+- Senkron açıkken uygulama `chesstab-sync.afatiht.workers.dev` adresindeki röleye şifreli bir bağlantı (WebSocket) kurar ve açık tutar. Senkron kapalıyken bu adrese hiç bağlanmaz.
+- Oyun ve defter Mac'inizden çıkmadan AES-256-GCM ile şifrelenir. Şifreleme anahtarı röleye gönderilmez; röle içeriği okuyamaz.
+- Röle şunları görür: anahtardan türetilen rastgele görünümlü oda kimliği, IP adresiniz, bağlantı zamanları, verinin boyutu ve o an kaç Mac'in bağlı olduğu.
+- Rölede yalnızca son şifreli kopya tutulur; 180 gün boyunca değişmezse silinir. Senkronu kapatmak bu kopyayı hemen silmez.
+- Şifreli verinin içinde adınız ya da bilgisayarınızın adı yoktur; Mac'leri ayırt etmek için yalnızca rastgele bir cihaz numarası bulunur.
+
+Rölenin kaynağı: [sync-server/worker.js](sync-server/worker.js)
+
 ## Verileriniz
 
-Oyun ve istatistikler yalnızca Mac'inizde, `~/Library/Application Support/ChessTab` klasöründe durur. Uygulama internete yalnızca GitHub'da yeni sürüm olup olmadığına bakmak ve güncellemeyi indirmek için bağlanır; oyun verisi göndermez.
+Oyun ve istatistikler Mac'inizde, `~/Library/Application Support/ChessTab` klasöründe durur. Uygulama internete iki nedenle bağlanır: GitHub'da yeni sürüm olup olmadığına bakıp güncellemeyi indirmek ve, yalnızca siz açtıysanız, yukarıda anlatılan senkron.
 
 Uygulamayı kaldırmak için ChessTab'dan çıkıp `ChessTab.app` dosyasını silin. Kayıtlı oyunu da silmek isterseniz yukarıdaki klasörü kaldırın.
 
@@ -93,8 +115,8 @@ swift run ChessTab                 # paketlemeden çalıştırır (yalnızca mac
 ./scripts/build-app.sh --native    # yalnızca bu Mac'in mimarisi, daha hızlı
 ```
 
-Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
+Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
 
-Yeni sürüm yayımlamak için `VERSION` dosyasını güncelleyin ve aynı numarayla bir etiket gönderin (örneğin `v1.1.0`); gerisini GitHub Actions yapar.
+Yeni sürüm yayımlamak için `VERSION` dosyasını güncelleyin ve aynı numarayla bir etiket gönderin (örneğin `v1.2.0`); gerisini GitHub Actions yapar.
 
 Modüller, kayıt biçimi ve tasarım kararları: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

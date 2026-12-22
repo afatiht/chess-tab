@@ -13,6 +13,8 @@ enum Screen: Hashable { case game, newGame, settings, stats }
     @State private var screen: Screen
     @State private var celebrations = 0
     @State private var resultCard: ResultCardState
+    /// Açılıştaki rakip seçimi kendiliğinden gösterildi; diğer Mac'ten oyun gelirse masaya geçilir.
+    @State private var isWelcoming: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: GameStore, settings: AppSettings, panel: PanelState, initialScreen: Screen? = nil) {
@@ -21,6 +23,7 @@ enum Screen: Hashable { case game, newGame, settings, stats }
         self.panel = panel
         let isUntouched = store.mode == .match && store.game.moves.isEmpty
             && store.game.startFEN == Position.startFEN && store.result == nil
+        _isWelcoming = State(initialValue: initialScreen == nil && isUntouched)
         _screen = State(initialValue: initialScreen ?? (isUntouched ? .newGame : .game))
         _resultCard = State(initialValue: ResultCardState(store: store))
     }
@@ -29,6 +32,7 @@ enum Screen: Hashable { case game, newGame, settings, stats }
         let theme = BoardTheme.with(id: settings.themeID)
         VStack(spacing: 0) {
             UpdateBanner(updater: panel.updater)
+            if let sync = panel.sync { SyncConflictBanner(sync: sync) }
             ZStack(alignment: .top) {
                 currentScreen
                     .transition(screenTransition)
@@ -49,6 +53,7 @@ enum Screen: Hashable { case game, newGame, settings, stats }
         .environment(\.locale, Locale(identifier: "tr_TR"))
         .onChange(of: store.lastEvent?.id) { _, _ in
             guard let event = store.lastEvent?.event else { return }
+            if isWelcoming, panel.sync?.isEnabled == true, !store.game.moves.isEmpty { navigate(.game) }
             if event == .win || event == .puzzleSolved { celebrations += 1 }
         }
         .onChange(of: panel.requestedScreen, initial: true) { _, requested in
@@ -70,7 +75,7 @@ enum Screen: Hashable { case game, newGame, settings, stats }
         case .settings:
             SettingsScreen(store: store, settings: settings, panel: panel, navigate: navigate)
         case .stats:
-            StatsScreen(store: store, navigate: navigate)
+            StatsScreen(store: store, isShared: panel.sync?.isEnabled == true, navigate: navigate)
         }
     }
 
@@ -82,6 +87,7 @@ enum Screen: Hashable { case game, newGame, settings, stats }
     private func navigate(_ target: Screen) {
         // Yeni oyun ekranı maçın durumunu gösterir; bulmacadaysak önce masaya döneriz.
         if target == .newGame, store.mode != .match { store.exitPuzzle() }
+        isWelcoming = false
         withAnimation(.easeInOut(duration: 0.24)) { screen = target }
     }
 

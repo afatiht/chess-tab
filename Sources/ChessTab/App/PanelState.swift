@@ -13,6 +13,8 @@ import ServiceManagement
 
     /// GitHub üzerinden güncelleme; görünümler `panel.updater` ile okur.
     @ObservationIgnored let updater: Updater
+    /// Bilgisayarlar arası senkron; görünümler `panel.sync` ile okur.
+    @ObservationIgnored var sync: SyncClient?
 
     private var opensAtLogin = false
 

@@ -13,14 +13,21 @@ struct Match: Codable, Sendable {
     var counted = false
     var ratingChange: Int?
     var startedAt: Date
+    /// Senkron: maçın kimliği, yapılan değişikliklerin izi, son değişikliğin anı (ms) ve cihazı
+    var id = Base32.random(12)
+    var trail: [String] = []
+    var updatedAt: Int
+    var writer = ""
 
     init(game: Game, playerColor: PieceColor, opponentID: String, startedAt: Date) {
         self.game = game; self.playerColor = playerColor
         self.opponentID = opponentID; self.startedAt = startedAt
+        updatedAt = milliseconds(startedAt)
     }
 
     private enum Keys: String, CodingKey {
         case startFEN, moves, declared, playerColor, opponentID, reviews, evaluation, manualFlip, counted, ratingChange, startedAt
+        case id, trail, updatedAt, writer
     }
 
     func encode(to encoder: Encoder) throws {
@@ -36,6 +43,10 @@ struct Match: Codable, Sendable {
         try c.encode(counted, forKey: .counted)
         try c.encodeIfPresent(ratingChange, forKey: .ratingChange)
         try c.encode(startedAt, forKey: .startedAt)
+        try c.encode(id, forKey: .id)
+        try c.encode(trail, forKey: .trail)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(writer, forKey: .writer)
     }
 
     /// Konum, hamleler ve renk zorunludur; diğer alanlar bozuksa varsayılana döner.
@@ -55,6 +66,10 @@ struct Match: Codable, Sendable {
         counted = (try? c.decode(Bool.self, forKey: .counted)) ?? (game.result != nil)
         ratingChange = try? c.decodeIfPresent(Int.self, forKey: .ratingChange)
         startedAt = (try? c.decode(Date.self, forKey: .startedAt)) ?? Date()
+        id = (try? c.decode(String.self, forKey: .id)) ?? Base32.random(12)
+        trail = (try? c.decode([String].self, forKey: .trail)) ?? []
+        updatedAt = (try? c.decode(Int.self, forKey: .updatedAt)) ?? milliseconds(startedAt)
+        writer = (try? c.decode(String.self, forKey: .writer)) ?? ""
     }
 }
 
@@ -64,15 +79,27 @@ struct PuzzleProgress: Codable, Sendable {
     var moves: [String]
 }
 
+/// Defterdeki bölümün sahibi. `host` başka bir Mac'i gösteriyorsa kayıt kopyalanmıştır.
+struct DeviceIdentity: Codable, Sendable {
+    var id: String
+    var host: String?
+}
+
 struct SavedState: Codable, Sendable {
     static let currentVersion = 1
     var version = SavedState.currentVersion
     var match: Match?
     var puzzle: PuzzleProgress?
+    /// Defterin özeti; 1.0.0 yalnız bunu tanır ve defter okunamazsa buradan başlanır.
     var stats: PlayerStats?
+    var ledger: SyncLedger?
+    var device: DeviceIdentity?
+    /// Diğer Mac'lerle aynı olduğu bilinen son değişiklik
+    var syncBase: String?
 
-    init(match: Match, puzzle: PuzzleProgress?, stats: PlayerStats) {
+    init(match: Match, puzzle: PuzzleProgress?, stats: PlayerStats, ledger: SyncLedger, device: DeviceIdentity, syncBase: String?) {
         self.match = match; self.puzzle = puzzle; self.stats = stats
+        self.ledger = ledger; self.device = device; self.syncBase = syncBase
     }
 
     /// Bölümler birbirinden bağımsız okunur: bozuk maç istatistikleri götürmez.
@@ -82,6 +109,9 @@ struct SavedState: Codable, Sendable {
         match = try? c.decode(Match.self, forKey: .match)
         puzzle = try? c.decode(PuzzleProgress.self, forKey: .puzzle)
         stats = try? c.decode(PlayerStats.self, forKey: .stats)
+        ledger = try? c.decode(SyncLedger.self, forKey: .ledger)
+        device = try? c.decode(DeviceIdentity.self, forKey: .device)
+        syncBase = try? c.decode(String.self, forKey: .syncBase)
     }
 }
 
@@ -111,7 +141,9 @@ final class StateFile: Sendable {
         if state.match == nil, let other = found.first(where: { $0.match != nil }) {
             state.match = other.match; state.puzzle = other.puzzle
         }
-        if state.stats == nil { state.stats = found.lazy.compactMap(\.stats).first }
+        if state.stats == nil, state.ledger == nil, let other = found.first(where: { $0.stats != nil || $0.ledger != nil }) {
+            state.stats = other.stats; state.ledger = other.ledger; state.device = state.device ?? other.device
+        }
         return state
     }
 

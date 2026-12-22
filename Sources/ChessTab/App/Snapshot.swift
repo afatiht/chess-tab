@@ -70,6 +70,32 @@ import SwiftUI
         puzzles.startPuzzle(PuzzleLibrary.daily(day: 0))
         try shoot("bulmaca", puzzles)
 
+        let one = try makeStore("senkron-1"), two = try makeStore("senkron-2")
+        play(one, as: .white, moves: ["d2d4", "g1f3", "c2c4", "b1c3"], count: 3)
+        play(two, as: .white, moves: ["e2e4", "g1f3", "f1c4", "d2d3"], count: 2)
+        let theme = BoardTheme.with(id: settings.themeID)
+        func shootCard(_ name: String, _ sync: SyncClient) throws {
+            let card = SyncSettingsCard(sync: sync)
+                .frame(width: PanelMetrics.contentWidth(settings))
+                .padding(PanelMetrics.padding)
+                .background(theme.background)
+                .tint(theme.accent)
+                .environment(\.boardTheme, theme)
+                .environment(\.colorScheme, theme.isDark ? .dark : .light)
+                .environment(\.locale, Locale(identifier: "tr_TR"))
+            try render(card, to: directory.appendingPathComponent(name + ".png"))
+        }
+        // Hiçbiri ağa bağlanmaz: `start` çağrılmaz, durum elle verilir.
+        let sync = SyncClient(store: one, directory: scratch.appendingPathComponent("senkron-1"))
+        try shootCard("senkron-kapali", sync)
+        sync.showcase(key: SyncKey(), deviceCount: 2, room: nil)
+        try shootCard("senkron-acik", sync)
+        state.sync = sync
+        try shoot("senkron-oyun", one)
+        sync.showcase(key: SyncKey(), deviceCount: 2, room: two.syncPayload)
+        try shoot("senkron-secim", one)
+        state.sync = nil
+
         settings.boardSize = 320
         let black = try makeStore("siyah")
         play(black, as: .black, moves: ["e7e5", "b8c6", "g8f6", "f8e7", "e8g8", "d7d6", "c8e6", "h7h6"], count: 4)
@@ -120,7 +146,7 @@ import SwiftUI
         let errorDescription: String?
     }
 
-    private static func render(_ root: RootView, to file: URL) throws {
+    private static func render(_ root: some View, to file: URL) throws {
         let content = root.fixedSize().environment(\.displayScale, scale)
         let hosting = NSHostingView(rootView: content)
         let start = hosting.fittingSize
