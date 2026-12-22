@@ -91,12 +91,6 @@ import ChessPlay
         open(.game)
     }
 
-    @objc private func undoMove(_ sender: Any?) { store.undo() }
-
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action == #selector(undoMove(_:)) ? store.canUndo : true
-    }
-
     // MARK: Menüler
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -143,8 +137,6 @@ import ChessPlay
         game.addItem(item("Yeni oyun…", #selector(openNewGame(_:)), key: "n"))
 
         let edit = NSMenu(title: "Düzen")
-        edit.addItem(item("Geri al", #selector(undoMove(_:)), key: "z"))
-        edit.addItem(.separator())
         edit.addItem(NSMenuItem(title: "Kes", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
         edit.addItem(NSMenuItem(title: "Kopyala", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
         edit.addItem(NSMenuItem(title: "Yapıştır", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))

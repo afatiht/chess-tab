@@ -62,7 +62,7 @@ import SwiftUI
                 }
             }
             if abandonsGame {
-                Label("Rakibinle süren oyunun yarım kalacak.", systemImage: "exclamationmark.triangle.fill")
+                Label("Rakibinle süren oyunun silinecek.", systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(MoveQuality.mistake.panelTint(isDark: theme.isDark))
                     .frame(maxWidth: .infinity)

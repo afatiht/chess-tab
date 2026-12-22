@@ -152,7 +152,10 @@ import SwiftUI
     var body: some View {
         Menu {
             Button("Yeni oyun…") { navigate(.newGame) }
-            Button("Günün bulmacası") { store.startPuzzle(DailyPuzzleInfo(stats: store.stats).puzzle) }
+            Button("Günün bulmacası") {
+                let puzzle = DailyPuzzleInfo(stats: store.stats).puzzle
+                if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
+            }
             Button("Defter") { navigate(.stats) }
             Divider()
             Button("PGN kopyala") { PanelText.copy(store.pgn) }
@@ -414,7 +417,9 @@ private struct BubbleShape: Shape {
         for index in stride(from: store.ply - 1, through: 0, by: -1) {
             if let review = store.reviews[index] { return review.evaluation }
         }
-        return 0
+        let position = store.displayedPosition
+        let score = ChessEngine.evaluate(position)
+        return position.sideToMove == .white ? score : -score
     }
 
     private var share: CGFloat {
@@ -538,7 +543,7 @@ private struct BubbleShape: Shape {
         }
         .animation(.easeInOut(duration: 0.18), value: isEnding)
         .onChange(of: store.result) { _, _ in isEnding = false }
-        .onChange(of: store.game.moves.count) { _, _ in isEnding = false }
+        .onChange(of: store.game.moves.isEmpty) { _, isEmpty in if isEmpty { isEnding = false } }
     }
 
     @ViewBuilder private var matchActions: some View {
@@ -550,15 +555,16 @@ private struct BubbleShape: Shape {
     }
 
     @ViewBuilder private var endingActions: some View {
-        action("Berabere", "equal.circle", help: "Rakibine beraberlik öner") {
-            isEnding = false
-            store.offerDraw()
-        }
         action("Terk et", "flag.fill", help: "Oyunu terk et: kaybetmiş sayılırsın") {
             isEnding = false
             store.resign()
         }
+        // Ortada: "Bitir"e çift tıklama yanlışlıkla terk ettirmesin.
         action("Vazgeç", "xmark", help: "Oyuna devam et") { isEnding = false }
+        action("Berabere", "equal.circle", help: "Rakibine beraberlik öner") {
+            isEnding = false
+            store.offerDraw()
+        }
     }
 
     @ViewBuilder private var finishedActions: some View {
@@ -579,7 +585,7 @@ private struct BubbleShape: Shape {
             hintButton
         }
         flipButton
-        Button { store.exitPuzzle() } label: { Label("Maça dön", systemImage: "arrow.uturn.left") }
+        Button { store.exitPuzzle() } label: { Label("Maç", systemImage: "arrow.uturn.left") }
             .buttonStyle(CompactButtonStyle(prominent: store.puzzleStatus == .solved))
             .help("Bulmacadan çık, kaldığın maça dön")
     }
@@ -590,7 +596,7 @@ private struct BubbleShape: Shape {
     }
     private var hintButton: some View {
         action("İpucu", "lightbulb", help: "Koçtan bir hamle iste (⌘I)") { store.requestHint() }
-            .disabled(!store.isPlayerTurn || !store.isLive || store.isHinting)
+            .disabled(!store.isPlayerTurn || !store.isLive || store.isHinting || store.hint != nil || store.pendingPromotion != nil)
     }
     private var flipButton: some View {
         action("Çevir", "arrow.up.arrow.down", help: "Tahtayı çevir (⌘F)") { store.manualFlip.toggle() }

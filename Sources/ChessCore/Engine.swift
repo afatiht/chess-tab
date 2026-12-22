@@ -30,8 +30,10 @@ public struct SearchResult: Sendable {
 public final class ChessEngine: @unchecked Sendable {
     public static let mateScore = 100_000
     private let lock = NSLock()
-    private let searcher: EngineSearcher
-    public init(hashMB: Int = 32) { searcher = EngineSearcher(hashMB: hashMB) }
+    private let hashMB: Int
+    /// İlk aramada, kilit altında ve arka planda ayrılır.
+    private lazy var searcher = EngineSearcher(hashMB: hashMB)
+    public init(hashMB: Int = 32) { self.hashMB = hashMB }
 
     /// `history`: position'dan önceki konumlar (tekrar tespiti için).
     public func search(_ position: Position, history: [Position] = [], limits: SearchLimits, multiPV: Int = 1,

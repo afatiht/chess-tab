@@ -34,7 +34,7 @@ import SwiftUI
 
     private var appearance: some View {
         SettingsCard(title: "Görünüm") {
-            HStack(spacing: Gap.xs + 2) {
+            HStack(spacing: Gap.xs) {
                 ForEach(BoardTheme.all) { item in
                     ThemeSwatch(item: item, setID: settings.pieceSetID, isSelected: item.id == settings.themeID) {
                         withAnimation(.easeInOut(duration: 0.25)) { settings.themeID = item.id }
@@ -181,8 +181,8 @@ import SwiftUI
     private var miniBoard: some View {
         // Tahtanın sol üst dörtlüğü: kareler tanınacak kadar iri kalır.
         BoardSurface(theme: item)
-            .frame(width: 104, height: 104)
-            .frame(width: 52, height: 52, alignment: .topLeading)
+            .frame(width: 96, height: 96)
+            .frame(width: 48, height: 48, alignment: .topLeading)
             .clipped()
             .overlay(alignment: .bottomLeading) {
                 PieceView(piece: Piece(.white, .knight), setID: setID, size: 26)
