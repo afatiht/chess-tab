@@ -216,7 +216,10 @@ final class DuelStateTests: XCTestCase {
         let b = Client(relay, DuelSession(code: code, kind: kind, nick: nicks.1, settings: settings))
         a.connect()
         XCTAssertTrue(a.session.isWaitingForRival)
+        a.session.peers(2)
+        XCTAssertFalse(a.session.isRivalOnline)
         b.connect()
+        XCTAssertTrue(a.session.isRivalOnline)
         return (relay, a, b)
     }
     private func ordered(_ a: Client, _ b: Client) -> (white: Client, black: Client) { a.session.myColor == .white ? (a, b) : (b, a) }

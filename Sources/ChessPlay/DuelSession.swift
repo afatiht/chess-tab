@@ -36,7 +36,9 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     public let code: FriendCode
     public private(set) var state: DuelState
     /// Karşı taraf şu an bağlı mı
-    public private(set) var isRivalOnline = false
+    public var isRivalOnline: Bool { connections > 1 && !isWaitingForRival }
+    /// Odadaki açık bağlantı sayısı, bizimki dahil. Rakibin oturduğu haberinden önce de gelebilir.
+    private var connections = 0
     /// Masanın ilerleyemediği kalıcı durum
     public private(set) var problem: String?
     /// Rakibin henüz görülmemiş hareketi (hamle, öneri, laf, yeni oyun)
@@ -210,11 +212,10 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     public func disconnected() {
         rev = nil
         inFlight = nil
-        isRivalOnline = false
+        connections = 0
     }
 
-    /// Odadaki açık bağlantı sayısı, bizimki dahil
-    public func peers(_ count: Int) { isRivalOnline = count > 1 && !isWaitingForRival }
+    public func peers(_ count: Int) { connections = count }
 
     /// Yük okunamadı; üstüne yazılmaz.
     public func halt(_ message: String) {
