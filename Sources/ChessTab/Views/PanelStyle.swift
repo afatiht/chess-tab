@@ -12,7 +12,7 @@ enum Gap {
 }
 
 /// Panel ölçüleri. Satır yükseklikleri sabittir; oyun sırasında hiçbir şey zıplamaz.
-enum PanelMetrics {
+@MainActor enum PanelMetrics {
     static let header: CGFloat = 40
     static let message: CGFloat = 38
     static let captured: CGFloat = 18
