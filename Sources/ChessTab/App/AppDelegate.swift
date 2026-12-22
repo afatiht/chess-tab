@@ -2,7 +2,7 @@ import AppKit
 import ChessCore
 import ChessPlay
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings()
     private let state = PanelState()
     private lazy var store = GameStore(settings: settings)

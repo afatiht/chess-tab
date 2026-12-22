@@ -243,6 +243,8 @@ import SwiftUI
                 ForEach(options, id: \.size) { option in
                     Button(option.name) { size = option.size }
                         .buttonStyle(CompactButtonStyle(prominent: option.size == size))
+                        // Tahta dışındaki satırlar 326 pt tutar.
+                        .disabled(option.size + 326 > Double(NSScreen.main?.visibleFrame.height ?? .infinity))
                         .accessibilityLabel("Tahta boyu: \(option.name)")
                         .accessibilityAddTraits(option.size == size ? .isSelected : [])
                 }

@@ -85,7 +85,7 @@ import SwiftUI
 
     var body: some View {
         HStack(spacing: Gap.xs) {
-            identity
+            identity.allowsHitTesting(false)
             Spacer(minLength: Gap.xs)
             TeaGlassView(isBrewing: store.isThinking, size: 30)
                 .frame(width: 30, height: 34)

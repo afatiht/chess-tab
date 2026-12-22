@@ -203,6 +203,7 @@ extension MoveQuality {
                 .font(.system(size: 20, weight: .semibold, design: .serif))
                 .foregroundStyle(theme.text)
                 .accessibilityAddTraits(.isHeader)
+                .allowsHitTesting(false)
             Spacer(minLength: 0)
         }
         .frame(height: PanelMetrics.header)
