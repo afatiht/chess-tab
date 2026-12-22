@@ -17,4 +17,11 @@ python3 -m venv "$env_dir"
 rm -f "$out"
 "$env_dir/bin/dmgbuild" -s scripts/dmg-settings.py -D app="$app" -D root="$PWD" "ChessTab" "$out"
 hdiutil verify -quiet "$out"
+mount="$env_dir/baglanti"
+mkdir "$mount"
+hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$out"
+signature=0
+codesign --verify --deep --strict "$mount/$(basename "$app")" || signature=1
+hdiutil detach -quiet "$mount" -force
+[ "$signature" = 0 ] || { rm -f "$out"; echo "HATA: DMG içindeki uygulamanın imzası bozuk." >&2; exit 1; }
 echo "Hazır: $out"

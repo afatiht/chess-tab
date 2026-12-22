@@ -10,7 +10,7 @@ format = "UDZO"
 filesystem = "HFS+"
 files = [app]
 symlinks = {"Uygulamalar": "/Applications"}
-hide_extensions = [name]
+# hide_extensions kullanılmaz: pakete FinderInfo yazar ve kod imzasını bozar.
 icon = os.path.join(app, "Contents/Resources/AppIcon.icns")
 background = os.path.join(root, "Resources/dmg/arka-plan.png")
 window_rect = ((200, 160), (640, 420))
