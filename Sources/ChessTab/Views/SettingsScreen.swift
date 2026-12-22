@@ -8,6 +8,7 @@ import SwiftUI
     @Bindable var settings: AppSettings
     @Bindable var panel: PanelState
     let navigate: (Screen) -> Void
+    @Environment(\.boardTheme) private var theme
 
     var body: some View {
         VStack(spacing: Gap.m) {
