@@ -33,22 +33,58 @@ jobs:
           persist-credentials: false
 
       - name: Uygulamayı paketle
-        run: ./scripts/build-app.sh
+        run: |
+          ./scripts/build-app.sh
+          ./scripts/make-dmg.sh
 
       - name: Paketi doğrula
         run: |
           app=dist/ChessTab.app
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
-          mkdir -p snapshots
           iconutil -c iconset "$app/Contents/Resources/AppIcon.icns" -o "$RUNNER_TEMP/AppIcon.iconset"
-          cp -R "$RUNNER_TEMP/AppIcon.iconset" snapshots/simge
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ChessTab-uygulama
+          path: |
+            dist/ChessTab.zip
+            dist/ChessTab.dmg
+          if-no-files-found: warn
+
+  # Intel sanal makinelerde ekran kartı yok; arayüz Apple silicon üzerinde çalıştırılır
+  calistir:
+    name: Çalıştır ve görüntüle
+    needs: app
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: ChessTab-uygulama
+          path: dist
+      - run: ditto -x -k dist/ChessTab.zip dist
 
       - name: Arayüz görüntüleri
         timeout-minutes: 3
         run: |
           dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots/arayuz"
           find snapshots/arayuz -name '*.png' | grep -q . || { echo "::error::Hiç görüntü üretilmedi"; exit 1; }
+
+      - name: DMG denemesi
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: |
+          mkdir -p snapshots
+          hdiutil attach dist/ChessTab.dmg
+          codesign --verify --deep --strict /Volumes/ChessTab/ChessTab.app
+          [ "$(readlink /Volumes/ChessTab/Uygulamalar)" = /Applications ]
+          sleep 2
+          open /Volumes/ChessTab
+          sleep 6
+          screencapture -x snapshots/dmg.png || true
+          hdiutil detach /Volumes/ChessTab -force
 
       # Görüntü adımı takılsa bile uygulamanın açılıp açılmadığı bilinsin
       - name: Açılış denemesi
@@ -73,12 +109,6 @@ jobs:
         timeout-minutes: 2
         run: dist/ChessTab.app/Contents/MacOS/ChessTab --sync-selftest
 
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: ChessTab-uygulama
-          path: dist/ChessTab.zip
-          if-no-files-found: warn
       - uses: actions/upload-artifact@v6
         if: always()
         with:
