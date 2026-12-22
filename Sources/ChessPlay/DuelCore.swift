@@ -298,7 +298,9 @@ extension DuelState {
         let oldResult = old.game?.result
         if new.number != old.number {
             let iAsked = known.rematch == me || mine.contains { if case .rematch(old.number, _) = $0 { return true } else { return false } }
-            guard new.number == old.number + 1, oldResult != nil, iAsked, new.white != old.white else { return false }
+            // Oyunu bitiren hamlemizin onayı yolda kaybolmuş olabilir.
+            let isOver = mine.reduce(known) { $0.applying($1, by: me) ?? $0 }.game?.game?.result != nil
+            guard new.number == old.number + 1, isOver, iAsked, new.white != old.white else { return false }
             return new.isMine(since: 0, me: me, mine: mine, offered: false)
         }
         guard new.white == old.white, new.moves.starts(with: old.moves) else { return false }

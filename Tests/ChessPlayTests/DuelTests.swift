@@ -284,6 +284,25 @@ final class DuelStateTests: XCTestCase {
         XCTAssertNil(white.session.problem)
     }
 
+    func testRematchAfterLostMateAck() async {
+        let (_, a, b) = pair()
+        let (white, black) = ordered(a, b)
+        play(white, "f2f3"); play(black, "e7e5"); play(white, "g2g4")
+        black.isOnline = false
+        play(black, "d8h4")
+        black.session.askRematch()
+        black.isOnline = true
+        black.losesAcks = true
+        black.flush()
+        white.session.askRematch(); white.flush()
+        XCTAssertEqual(white.session.state.game?.number, 2)
+        black.losesAcks = false
+        black.connect()
+        XCTAssertNil(black.session.problem)
+        XCTAssertTrue(black.session.isMyTurn)
+        XCTAssertEqual(black.session.state, white.session.state)
+    }
+
     func testSimultaneousRemarkAndMove() async {
         let (_, a, b) = pair()
         let (white, black) = ordered(a, b)
