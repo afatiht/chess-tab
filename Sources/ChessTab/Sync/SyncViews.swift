@@ -1,4 +1,5 @@
 import AppKit
+import ChessCore
 import ChessPlay
 import SwiftUI
 
