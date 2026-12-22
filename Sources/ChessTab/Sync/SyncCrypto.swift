@@ -12,10 +12,14 @@ struct SyncCrypto: Sendable {
     let room: String
     private let key: SymmetricKey
 
-    init(key: SyncKey) {
-        let secret = SymmetricKey(data: Data(key.bytes))
+    init(key: SyncKey) { self.init(secret: key.bytes, salt: "ChessTab senkron v1") }
+
+    init(code: FriendCode) { self.init(secret: code.bytes, salt: "ChessTab arkadaş v1") }
+
+    private init(secret bytes: [UInt8], salt: String) {
+        let secret = SymmetricKey(data: Data(bytes))
         func derive(_ purpose: String) -> SymmetricKey {
-            HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, salt: Data("ChessTab senkron v1".utf8),
+            HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, salt: Data(salt.utf8),
                                    info: Data(purpose.utf8), outputByteCount: 32)
         }
         room = derive("oda").withUnsafeBytes { bytes in bytes.map { String(format: "%02x", $0) }.joined() }

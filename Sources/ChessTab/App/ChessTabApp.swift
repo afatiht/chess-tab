@@ -12,6 +12,7 @@ import AppKit
         }
 
         if arguments.contains("--sync-selftest") { exit(SyncSelfTest.run()) }
+        if arguments.contains("--duel-selftest") { exit(DuelSelfTest.run()) }
 
         guard SingleInstance.claim() else { exit(0) }
 

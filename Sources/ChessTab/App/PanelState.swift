@@ -15,6 +15,8 @@ import ServiceManagement
     @ObservationIgnored let updater: Updater
     /// Bilgisayarlar arası senkron; görünümler `panel.sync` ile okur.
     @ObservationIgnored var sync: SyncClient?
+    /// Gerçek rakiplerle masalar; görünümler `panel.duels` ile okur.
+    @ObservationIgnored var duels: DuelHub?
 
     private var opensAtLogin = false
 

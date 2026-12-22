@@ -17,10 +17,12 @@ import ChessPlay
         NSApp.mainMenu = makeMainMenu()
         let sync = SyncClient(store: store)
         state.sync = sync
+        let duels = DuelHub(settings: settings)
+        state.duels = duels
 
         let status = StatusItemController(
-            store: store, settings: settings, state: state,
-            onToggle: { [weak self] in self?.panelController?.toggle() },
+            store: store, settings: settings, state: state, duels: duels,
+            onToggle: { [weak self] in self?.statusClicked() },
             menu: { [weak self] in self?.makeStatusMenu() ?? NSMenu() })
         statusItem = status
         panelController = PanelController(store: store, settings: settings, state: state,
@@ -29,6 +31,9 @@ import ChessPlay
         store.onEvent = { [sound] event in sound.play(event) }
         // Önce senkron: cevabı başka Mac'in hesapladığı oyunda `resume` beklemeyi bilsin.
         sync.start()
+        duels.onEvent = { [sound] event in sound.play(event) }
+        duels.onMatch = { [state] id in state.requestedScreen = .duel(id) }
+        duels.start()
         store.resume()
 
         hotKeyLoop = ObservationLoop { [settings, hotKey] in hotKey.isEnabled = settings.hotkeyOn }
@@ -78,6 +83,12 @@ import ChessPlay
         panelController?.show()
     }
 
+    /// Bekleyen haber varken simgeye tıklamak o masayı açar.
+    private func statusClicked() {
+        if !state.isVisible, let news = state.duels?.headline { open(.duel(news.id)) } else { panelController?.toggle() }
+    }
+
+    @objc private func openTables(_ sender: Any?) { open(.tables) }
     @objc private func togglePanel(_ sender: Any?) { panelController?.toggle() }
     @objc private func closePanel(_ sender: Any?) { panelController?.hide() }
     @objc private func openNewGame(_ sender: Any?) { open(.newGame) }
@@ -120,6 +131,7 @@ import ChessPlay
 
         menu.addItem(.separator())
         menu.addItem(item("Yeni oyun…", #selector(openNewGame(_:))))
+        menu.addItem(item("Gerçek rakip…", #selector(openTables(_:))))
         let puzzle = item("Günün bulmacası", #selector(openDailyPuzzle(_:)))
         puzzle.state = store.isDailySolved ? .on : .off
         menu.addItem(puzzle)

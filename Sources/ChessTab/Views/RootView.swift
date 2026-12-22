@@ -3,7 +3,7 @@ import ChessCore
 import ChessPlay
 import SwiftUI
 
-enum Screen: Hashable { case game, newGame, settings, stats }
+enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String) }
 
 @MainActor struct RootView: View {
     let store: GameStore
@@ -71,11 +71,21 @@ enum Screen: Hashable { case game, newGame, settings, stats }
         case .game:
             GameScreen(store: store, settings: settings, panel: panel, resultCard: $resultCard, navigate: navigate)
         case .newGame:
-            NewGameScreen(store: store, settings: settings, navigate: navigate)
+            NewGameScreen(store: store, settings: settings, duels: panel.duels, navigate: navigate)
         case .settings:
             SettingsScreen(store: store, settings: settings, panel: panel, navigate: navigate)
         case .stats:
             StatsScreen(store: store, isShared: panel.sync?.isEnabled == true, navigate: navigate)
+        case .tables:
+            if let hub = panel.duels { TablesScreen(hub: hub, navigate: navigate) }
+        case .duel(let id):
+            if let hub = panel.duels {
+                if let link = hub.table(id) {
+                    DuelScreen(link: link, hub: hub, settings: settings, panel: panel, navigate: navigate).id(id)
+                } else {
+                    TablesScreen(hub: hub, navigate: navigate)
+                }
+            }
         }
     }
 
@@ -123,8 +133,18 @@ enum Screen: Hashable { case game, newGame, settings, stats }
             KeyCommand("Kapat", key: "w") { panel.close() }
             KeyCommand("Çık", key: "q") { NSApplication.shared.terminate(nil) }
             if screen == .game { gameShortcuts }
+            if case .duel(let id) = screen, let store = panel.duels?.table(id)?.session.store { duelShortcuts(store) }
         }
         .accessibilityHidden(true)
+    }
+
+    private func duelShortcuts(_ store: GameStore) -> some View {
+        Group {
+            KeyCommand("Tahtayı çevir", key: "f") { store.manualFlip.toggle() }
+            KeyCommand("Önceki hamle", key: "[") { store.stepBack() }
+            KeyCommand("Sonraki hamle", key: "]") { store.stepForward() }
+            KeyCommand("Canlı konum", key: "l") { store.goLive() }
+        }
     }
 
     private var gameShortcuts: some View {

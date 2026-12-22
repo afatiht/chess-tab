@@ -83,7 +83,7 @@ private final class CancelToken: @unchecked Sendable {
     /// Tahtanın altındaki taraf
     public var bottomColor: PieceColor { manualFlip ? playerColor.opposite : playerColor }
     public var isPlayerTurn: Bool { game.position.sideToMove == playerColor && result == nil }
-    public var canUndo: Bool { isPuzzle ? !game.moves.isEmpty : undoCount > 0 }
+    public var canUndo: Bool { isDuel ? false : isPuzzle ? !game.moves.isEmpty : undoCount > 0 }
     /// Oyuncunun isabeti; yeterli veri yoksa nil
     public var accuracy: Double? {
         reviews.count < 3 ? nil : Coach.accuracy(losses: reviews.sorted { $0.key < $1.key }.map(\.value.loss))
@@ -97,6 +97,13 @@ private final class CancelToken: @unchecked Sendable {
     public var displayedReview: MoveReview? { displayedReviewIndex.flatMap { reviews[$0] } }
     public var dailyPuzzle: Puzzle { PuzzleLibrary.daily(day: today) }
     public var isDailySolved: Bool { stats.lastPuzzleDay == today }
+
+    /// Gerçek rakiple oynanan masa. Motor, koç, ipucu, geri alma, konuşma, defter ve kayıt kapalıdır; hamleler `DuelSession`dan gelir.
+    @ObservationIgnored public let isDuel: Bool
+    /// Masada süren bir oyun var mı (yoksa tahtaya dokunulamaz)
+    private var isDuelOpen = false
+    /// Oyuncu masada bir hamle yaptı.
+    @ObservationIgnored var onDuelMove: ((_ ply: Int, Move) -> Void)?
 
     // MARK: Kurulum
     /// Olay başına bir kez çağrılır (ses, menü çubuğu).
@@ -151,6 +158,7 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     init(settings: AppSettings, directory: URL?, hostTag: String? = nil, timing: Timing, now: @escaping () -> Date) {
+        isDuel = false
         self.hostTag = hostTag
         self.settings = settings
         self.timing = timing
@@ -163,8 +171,22 @@ private final class CancelToken: @unchecked Sendable {
         isReady = true
     }
 
+    /// Gerçek rakiple oynanan masanın tahtası; diske dokunmaz.
+    init(duel settings: AppSettings, premoveDelay: Double = Timing().premove) {
+        isDuel = true
+        hostTag = nil
+        self.settings = settings
+        var timing = Timing()
+        timing.premove = premoveDelay
+        self.timing = timing
+        now = { Date() }
+        file = StateFile(directory: StateFile.defaultDirectory)
+        isReady = true
+    }
+
     /// Yarım kalan işi sürdürür: rakibin hamlesi, bulmaca cevabı, eksik değerlendirme.
     public func resume() {
+        guard !isDuel else { return }
         refreshStats()
         if isPuzzle {
             schedulePuzzleReply()
@@ -178,6 +200,7 @@ private final class CancelToken: @unchecked Sendable {
 
     /// Bekleyen kaydı hemen diske yazar (uygulama kapanırken).
     public func saveNow() {
+        guard !isDuel else { return }
         save()
         file.flush()
     }
@@ -221,7 +244,7 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     public func resign() {
-        guard !isPuzzle, result == nil else { return }
+        guard !isPuzzle, !isDuel, result == nil else { return }
         goLive()
         changeGame { $0.resign(playerColor) }
         note(.player)
@@ -230,7 +253,7 @@ private final class CancelToken: @unchecked Sendable {
 
     /// Rakip kabul ederse oyun biter
     public func offerDraw() {
-        guard !isPuzzle, result == nil else { return }
+        guard !isPuzzle, !isDuel, result == nil else { return }
         goLive()
         guard acceptsDraw else {
             // Doğrudan sorulan sorunun cevabı, sohbet kapalıyken de gösterilir.
@@ -258,6 +281,7 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     public func undo() {
+        guard !isDuel else { return }
         if isPuzzle { retryPuzzle(); return }
         let count = undoCount
         guard count > 0 else { return }
@@ -277,7 +301,7 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     public func requestHint() {
-        guard isPlayerTurn, !isHinting, pendingPromotion == nil else { return }
+        guard !isDuel, isPlayerTurn, !isHinting, pendingPromotion == nil else { return }
         goLive()
         guard hint == nil else { return }
         if case .puzzle(let puzzle) = mode {
@@ -371,7 +395,7 @@ private final class CancelToken: @unchecked Sendable {
 
     /// Oyuncu tahtaya dokunabilir mi (maçta rakibin sırasında ön hamle için de evet)
     private var canAct: Bool {
-        result == nil && (!isPuzzle || (puzzleStatus == .solving && isPlayerTurn))
+        result == nil && (!isDuel || isDuelOpen) && (!isPuzzle || (puzzleStatus == .solving && isPlayerTurn))
     }
 
     private func owns(_ square: Square) -> Bool { game.position[square]?.color == playerColor }
@@ -464,6 +488,7 @@ private final class CancelToken: @unchecked Sendable {
         updateOpening()
         enqueueReview(game.moves.count - 1)
         completePly(event)
+        onDuelMove?(game.moves.count - 1, move)
         guard result == nil else { return }
         if event == .check { say(.inCheck, minor: true) } else if captured { say(.playerCapture, minor: true) }
     }
@@ -506,7 +531,10 @@ private final class CancelToken: @unchecked Sendable {
     private func beginTurn() {
         idleTask?.cancel()
         guard !isPuzzle, result == nil else { return }
-        guard isPlayerTurn else { startOpponent(); return }
+        guard isPlayerTurn else {
+            if !isDuel { startOpponent() }
+            return
+        }
         idleTask = later(timing.idle) { $0.say(.idle, minor: true) }
         playPremove()
     }
@@ -563,7 +591,7 @@ private final class CancelToken: @unchecked Sendable {
         stopEverything()
         guard let result else { return }
         let score = result.winner.map { $0 == playerColor ? 1.0 : 0.0 } ?? 0.5
-        if !ledger.contains(gameID) { ratingChange = recordResult(of: currentMatch) }
+        if !isDuel, !ledger.contains(gameID) { ratingChange = recordResult(of: currentMatch) }
         if game.declared == nil {
             evaluation = result.winner.map { $0 == .white ? ChessEngine.mateScore : -ChessEngine.mateScore } ?? 0
             evaluatedPly = game.moves.count
@@ -620,12 +648,12 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     private func enqueueReview(_ index: Int) {
-        if settings.coachOn { pendingReviews.insert(index) }
+        if settings.coachOn, !isDuel { pendingReviews.insert(index) }
     }
 
     /// Tek motorla sırayla çalışır; öncelik ipucu, koç, değerlendirme. Her iş bitince sonraki başlar.
     private func runAnalysis() {
-        guard analysis == nil, !isPuzzle else { return }
+        guard analysis == nil, !isPuzzle, !isDuel else { return }
         let game = game, engine = analysisEngine, timing = timing, count = game.moves.count
         let token = CancelToken()
         let isCancelled: @Sendable () -> Bool = { token.isCancelled }
@@ -797,7 +825,7 @@ private final class CancelToken: @unchecked Sendable {
 
     /// `minor` replikler ekrandaki balonu bölmez. `fallback` varsa rakip susamaz.
     private func say(_ event: OpponentEvent, minor: Bool = false, fallback: String? = nil) {
-        guard !isPuzzle, settings.chatterOn || fallback != nil, !minor || speech == nil,
+        guard !isPuzzle, !isDuel, settings.chatterOn || fallback != nil, !minor || speech == nil,
               let line = opponent.line(for: event, seed: .random(in: .min ... .max)) ?? fallback else { return }
         speech = line
         speechTask?.cancel()
@@ -963,6 +991,23 @@ private final class CancelToken: @unchecked Sendable {
         writer = match.writer
     }
 
+    // MARK: Gerçek rakip
+    /// Masadaki oyunu tahtaya koyar. Yeni hamle olağan olayıyla oynanır; oyuncunun elindeki taş ve ön hamlesi korunur.
+    func showDuel(_ game: Game, id: String, color: PieceColor, startedAt: Date, silently: Bool = false) {
+        isDuelOpen = true
+        let old = currentMatch
+        guard old.id != id || old.game != game || old.playerColor != color else { return }
+        var match = Match(game: game, playerColor: color, opponentID: opponent.id, startedAt: startedAt)
+        match.id = id
+        match.manualFlip = old.id == id && old.manualFlip
+        if silently { stopEverything(); adopt(match, opponent: opponent) } else { place(match, over: old) }
+    }
+
+    func closeDuel() {
+        isDuelOpen = false
+        stopEverything()
+    }
+
     // MARK: Kayıt
     private var currentMatch: Match {
         var m = Match(game: game, playerColor: playerColor, opponentID: opponent.id, startedAt: startedAt)
@@ -999,6 +1044,7 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     private func save() {
+        guard !isDuel else { return }
         var progress: PuzzleProgress?
         if case .puzzle(let puzzle) = mode, puzzleStatus != .solved {
             let moves = puzzleStatus == .wrong ? game.moves.dropLast() : game.moves[...]

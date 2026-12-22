@@ -57,7 +57,10 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/notlar.md" <<'NOTLAR'
           ## Yenilikler
-          - **DMG penceresi düzeltildi:** Kurulum yönergelerini gösteren arka plan artık görünüyor. Uygulamanın kendisinde değişiklik yok.
+          - **Gerçek rakiple oyna:** Yeni oyun ekranının başındaki **Gerçek rakiple oyna** kartından bir davet kodu oluşturup arkadaşına gönder. Kodu girince masanız kurulur; rövanşlar ve skor aynı masada sürer. Hamleler uçtan uca şifrelenir.
+          - **Rakip bul:** O an rakip arayan, tanımadığın biriyle eşleş.
+          - **Takma ad:** Kıraathane sana rastgele bir ad verir; beğenmezsen yenisini iste ya da kendin yaz.
+          - **DMG penceresi düzeltildi:** Kurulum yönergelerini gösteren arka plan artık görünüyor.
 
           1.1.0 ile gelen bilgisayarlar arası canlı senkron: Bir Mac’te **Ayarlar > Bilgisayarlar arası senkron > Anahtar oluştur** de, diğerinde **Anahtarım var** ile aynı anahtarı gir. Anahtarı kimseyle paylaşma.
 

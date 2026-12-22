@@ -49,6 +49,9 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: dist/ChessTab.app/Contents/MacOS/ChessTab --sync-selftest
+      - name: Gerçek rakip denemesi
+        timeout-minutes: 2
+        run: dist/ChessTab.app/Contents/MacOS/ChessTab --duel-selftest
 
       - name: DMG denemesi
         timeout-minutes: 2

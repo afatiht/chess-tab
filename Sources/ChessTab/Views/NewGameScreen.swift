@@ -6,15 +6,17 @@ import SwiftUI
 @MainActor struct NewGameScreen: View {
     let store: GameStore
     let settings: AppSettings
+    let duels: DuelHub?
     let navigate: (Screen) -> Void
 
     @State private var opponentID: String
     @AppStorage("colorChoice") private var colorChoice = ColorChoice.white
     @Environment(\.boardTheme) private var theme
 
-    init(store: GameStore, settings: AppSettings, navigate: @escaping (Screen) -> Void) {
+    init(store: GameStore, settings: AppSettings, duels: DuelHub?, navigate: @escaping (Screen) -> Void) {
         self.store = store
         self.settings = settings
+        self.duels = duels
         self.navigate = navigate
         _opponentID = State(initialValue: store.opponent.id)
     }
@@ -31,6 +33,7 @@ import SwiftUI
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: Gap.s) {
+                    if let duels { DuelEntryCard(hub: duels) { navigate(.tables) } }
                     DailyPuzzleCard(info: DailyPuzzleInfo(stats: store.stats)) { puzzle in
                         store.startPuzzle(puzzle)
                         navigate(.game)
@@ -91,6 +94,49 @@ import SwiftUI
     private func start() {
         store.newGame(color: colorChoice, opponent: Opponent.with(id: opponentID))
         navigate(.game)
+    }
+}
+
+/// Gerçek rakiplere açılan kapı.
+@MainActor private struct DuelEntryCard: View {
+    let hub: DuelHub
+    let open: () -> Void
+    @Environment(\.boardTheme) private var theme
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Gap.m) {
+                AvatarView(colors: ["2F7F86", "14464F"], symbol: "person.2.fill", size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "Gerçek rakiple oyna")
+                        .font(.system(size: 14, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.text)
+                    Text(verbatim: detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.secondaryText)
+            }
+            .padding(Gap.s + 2)
+            .background(shape.fill(theme.accent.opacity(0.12)))
+            .overlay(shape.strokeBorder(theme.accent.opacity(0.35), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+
+    private var detail: String {
+        if hub.turnCount > 0 { return hub.turnCount == 1 ? "Bir masada sıra sende" : "\(hub.turnCount) masada sıra sende" }
+        return hub.tables.isEmpty ? "Arkadaşını davet et ya da rakip bul" : "\(hub.tables.count) masan var"
     }
 }
 

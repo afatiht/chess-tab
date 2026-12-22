@@ -11,6 +11,44 @@ enum Base32 {
         var generator = SystemRandomNumberGenerator()
         return String((0..<count).map { _ in alphabet[Int.random(in: 0..<32, using: &generator)] })
     }
+
+    /// Elle yazarken karışan harfler: O → 0, I ve L → 1.
+    static func value(of character: Character) -> UInt8? {
+        let plain: Character = character == "O" ? "0" : "IİL".contains(character) ? "1" : character
+        return alphabet.firstIndex(of: plain).map(UInt8.init)
+    }
+
+    static func bytes(from digits: some Sequence<UInt8>) -> [UInt8] {
+        var bytes: [UInt8] = []
+        var buffer = 0, bits = 0
+        for digit in digits {
+            buffer = (buffer << 5 | Int(digit)) & 0xFFF
+            bits += 5
+            if bits >= 8 { bits -= 8; bytes.append(UInt8(buffer >> bits & 0xFF)) }
+        }
+        return bytes
+    }
+
+    static func digits(from bytes: [UInt8]) -> [UInt8] {
+        var digits: [UInt8] = []
+        var buffer = 0, bits = 0
+        for byte in bytes {
+            buffer = (buffer << 8 | Int(byte)) & 0xFFFF
+            bits += 8
+            while bits >= 5 { bits -= 5; digits.append(UInt8(buffer >> bits & 31)) }
+        }
+        return digits
+    }
+
+    /// CRC-32'nin 20 biti: tek harf yanlışını ve yer değiştirmeyi yakalar.
+    static func checksum(_ bytes: [UInt8]) -> [UInt8] {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in bytes {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 { crc = crc >> 1 ^ (crc & 1 == 1 ? 0xEDB8_8320 : 0) }
+        }
+        return (0..<4).map { UInt8(~crc >> UInt32(15 - 5 * $0) & 31) }
+    }
 }
 
 // MARK: Anahtar
@@ -30,45 +68,21 @@ public struct SyncKey: Hashable, Sendable {
     public init(parsing text: String) throws {
         var digits: [UInt8] = []
         for character in text.uppercased() where character.isLetter || character.isNumber {
-            let plain: Character = character == "O" ? "0" : "IİL".contains(character) ? "1" : character
-            guard let value = Base32.alphabet.firstIndex(of: plain) else { throw ParseError.badCharacter(character) }
-            digits.append(UInt8(value))
+            guard let value = Base32.value(of: character) else { throw ParseError.badCharacter(character) }
+            digits.append(value)
         }
         // "CT" öneki de alfabenin harfleridir; yalnız uzunluk onu ele verir.
         if digits.count == 38, digits[0] == 12, digits[1] == 26 { digits.removeFirst(2) }
         guard digits.count == 36 else { throw ParseError.badLength(digits.count) }
-        var bytes: [UInt8] = []
-        var buffer = 0, bits = 0
-        for digit in digits.prefix(32) {
-            buffer = (buffer << 5 | Int(digit)) & 0xFFF
-            bits += 5
-            if bits >= 8 { bits -= 8; bytes.append(UInt8(buffer >> bits & 0xFF)) }
-        }
-        guard Self.checksum(bytes) == Array(digits.suffix(4)) else { throw ParseError.badChecksum }
+        let bytes = Base32.bytes(from: digits.prefix(32))
+        guard Base32.checksum(bytes) == Array(digits.suffix(4)) else { throw ParseError.badChecksum }
         self.bytes = bytes
     }
 
     /// "CT-XXXX-XXXX-…": dokuz dörtlü, sonuncusu denetim.
     public var text: String {
-        var digits: [UInt8] = []
-        var buffer = 0, bits = 0
-        for byte in bytes {
-            buffer = (buffer << 8 | Int(byte)) & 0xFFFF
-            bits += 8
-            while bits >= 5 { bits -= 5; digits.append(UInt8(buffer >> bits & 31)) }
-        }
-        let letters = (digits + Self.checksum(bytes)).map { Base32.alphabet[Int($0)] }
+        let letters = (Base32.digits(from: bytes) + Base32.checksum(bytes)).map { Base32.alphabet[Int($0)] }
         return "CT-" + stride(from: 0, to: 36, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
-    }
-
-    /// CRC-32'nin 20 biti: tek harf yanlışını ve yer değiştirmeyi yakalar.
-    private static func checksum(_ bytes: [UInt8]) -> [UInt8] {
-        var crc: UInt32 = 0xFFFF_FFFF
-        for byte in bytes {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 { crc = crc >> 1 ^ (crc & 1 == 1 ? 0xEDB8_8320 : 0) }
-        }
-        return (0..<4).map { UInt8(~crc >> UInt32(15 - 5 * $0) & 31) }
     }
 }
 
@@ -96,17 +110,7 @@ public struct SyncKeyFile: Sendable {
     }
 
     public func save(_ key: SyncKey) throws {
-        let files = FileManager.default
-        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Dosya hiçbir an başkasına açık görünmesin: önce kısıtlı kopya, sonra yerine taşıma.
-        let draft = url.appendingPathExtension(Base32.random(6))
-        guard files.createFile(atPath: draft.path, contents: Data(key.text.utf8), attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        guard rename(draft.path, url.path) == 0 else {
-            try? files.removeItem(at: draft)
-            throw CocoaError(.fileWriteUnknown)
-        }
+        try PrivateFile.write(Data(key.text.utf8), to: url)
     }
 
     public func delete() throws {

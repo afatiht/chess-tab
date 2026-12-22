@@ -94,6 +94,12 @@ import SwiftUI
                 .help("Rakibin düşünüyor")
                 .accessibilityLabel("Rakibin düşünüyor")
                 .accessibilityHidden(!store.isThinking)
+            if let duels = panel.duels, duels.hasNews || duels.turnCount > 0 {
+                IconButton(symbol: "person.2.fill",
+                           label: duels.headline?.text ?? "Gerçek rakibinle masada sıra sende", isActive: true) {
+                    navigate(duels.headline.map { .duel($0.id) } ?? .tables)
+                }
+            }
             if let sync = panel.sync { SyncIndicator(sync: sync) { navigate(.settings) } }
             IconButton(symbol: panel.isPinned ? "pin.fill" : "pin",
                        label: panel.isPinned ? "Sabitlemeyi kaldır (⌘P)" : "Sabitle (⌘P)",
@@ -114,7 +120,7 @@ import SwiftUI
     }
 }
 
-@MainActor private struct IdentityLabel: View {
+@MainActor struct IdentityLabel: View {
     let colors: [String]
     let symbol: String
     let name: String
@@ -153,6 +159,7 @@ import SwiftUI
     var body: some View {
         Menu {
             Button("Yeni oyun…") { navigate(.newGame) }
+            Button("Gerçek rakip…") { navigate(.tables) }
             Button("Günün bulmacası") {
                 let puzzle = DailyPuzzleInfo(stats: store.stats).puzzle
                 if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
@@ -263,7 +270,7 @@ import SwiftUI
     }
 }
 
-@MainActor private struct SpeechBubble: View {
+@MainActor struct SpeechBubble: View {
     let text: String
     @Environment(\.boardTheme) private var theme
 
@@ -300,7 +307,7 @@ private struct BubbleShape: Shape {
 
 // MARK: Alınan taşlar, açılış, isabet
 
-@MainActor private struct CapturedPieces: View {
+@MainActor struct CapturedPieces: View {
     let store: GameStore
     let setID: String
     /// Taşları alan taraf

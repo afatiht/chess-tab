@@ -12,7 +12,7 @@ import ChessPlay
     private var mood: Mood?
     private var loops: [ObservationLoop] = []
 
-    init(store: GameStore, settings: AppSettings, state: PanelState,
+    init(store: GameStore, settings: AppSettings, state: PanelState, duels: DuelHub,
          onToggle: @escaping @MainActor () -> Void, menu: @escaping @MainActor () -> NSMenu) {
         self.onToggle = onToggle
         self.menu = menu
@@ -27,7 +27,7 @@ import ChessPlay
             button.imageHugsTitle = true
         }
         loops = [
-            ObservationLoop { [weak self] in self?.update(store: store, settings: settings) },
+            ObservationLoop { [weak self] in self?.update(store: store, settings: settings, duels: duels) },
             ObservationLoop { [weak self] in self?.highlight(state.isVisible) },
         ]
     }
@@ -59,11 +59,14 @@ import ChessPlay
         }
     }
 
-    private func update(store: GameStore, settings: AppSettings) {
+    private func update(store: GameStore, settings: AppSettings, duels: DuelHub) {
         guard let button = item.button else { return }
 
         let next: Mood
-        if store.isThinking {
+        let headline = duels.headline?.text
+        if headline != nil || duels.turnCount > 0 {
+            next = .playerTurn
+        } else if store.isThinking {
             next = .thinking
         } else if store.isPlayerTurn {
             next = .playerTurn
@@ -79,17 +82,23 @@ import ChessPlay
         if settings.showMoveInMenuBar, store.mode == .match, let last = store.game.sans.last {
             title = turkishSAN(last)
         }
+        // Gerçek rakipten gelen haber her zaman görünür; panel o masayı gösterince silinir.
+        if let headline { title = headline.count > 30 ? String(headline.prefix(29)) + "…" : headline }
         if button.title != title { button.title = title }
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
 
         let status: String
-        switch next {
+        if let headline {
+            status = headline
+        } else if duels.turnCount > 0 {
+            status = "Gerçek rakibinle masada sıra sende"
+        } else { switch next {
         case .thinking: status = "\(store.opponent.name) düşünüyor"
         case .playerTurn: status = "Sıra sende"
         case .resting: status = store.result == nil ? "Satranç" : "Oyun bitti"
-        }
+        } }
         button.toolTip = settings.hotkeyOn ? "ChessTab: \(status) (⌥⌘S)" : "ChessTab: \(status)"
-        button.setAccessibilityLabel(title.isEmpty ? "ChessTab, \(status)" : "ChessTab, \(status), son hamle \(title)")
+        button.setAccessibilityLabel(title.isEmpty || headline != nil ? "ChessTab, \(status)" : "ChessTab, \(status), son hamle \(title)")
     }
 
     /// Sıra oyuncudaysa küçük bir nokta, rakip düşünürken soluk at. Genişlik hep aynıdır.

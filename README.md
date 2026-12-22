@@ -12,6 +12,7 @@ Simgeye tıklayın, tahta açılsın; hamlenizi yapıp işinize dönün. Oyun b�
 
 - **Menü çubuğunda**: Dock'ta yer kaplamaz. Paneli sabitleyip diğer pencerelerin üstünde tutabilirsiniz.
 - **Kaldığınız yerden devam**: Son diziliş ve bütün hamle geçmişi her hamlede kaydedilir.
+- **Gerçek rakipler**: Davet koduyla arkadaşınızla ya da o an rakip arayan biriyle canlı oynarsınız. Kıraathane size rastgele bir takma ad verir.
 - **Bilgisayarlar arası canlı senkron**: İsterseniz aynı oyun ve defter bütün Mac'lerinizde birlikte ilerler.
 - **Beyaz, siyah ya da rastgele**: Rengi yeni oyunda siz seçersiniz.
 - **Farklı güçte rakipler**: Taşları yeni öğrenen çıraktan kıraathanenin ustalarına kadar.
@@ -79,6 +80,24 @@ Taşı sürükleyin ya da önce taşa, sonra gideceği kareye tıklayın. Rakip 
 | <kbd>⌘</kbd> <kbd>W</kbd> | Paneli kapat |
 | <kbd>⌘</kbd> <kbd>Q</kbd> | Uygulamadan çık |
 
+## Gerçek rakiple oynamak
+
+**Yeni oyun > Gerçek rakiple oyna** (ya da menüden **Gerçek rakip…**) ekranında:
+
+- **Takma ad.** İlk açılışta rastgele bir ad gelir ("Uykusuz Vezir" gibi). **Başka ad ver** ile yenisini isteyin ya da kendiniz yazın.
+- **Arkadaşınızla.** **Arkadaş çağır** bir davet kodu oluşturur; daveti kopyalayıp gönderin. Arkadaşınız **Kodum var** deyip yapıştırınca masa kurulur. Her arkadaşlığın kodu ayrıdır ve ilk giren kişi oturur. Masa kalıcıdır: kapatıp açsanız da oyun, rövanşlar ve skor sürer.
+- **Tanımadığınız biriyle.** **Rakip bul**, o an arayan başka biriyle eşleştirir. Bekleyen kimse yoksa arama beş dakika sonra durur.
+
+Rakibiniz çevrimdışıyken de oynayabilirsiniz; hamleniz, ikiniz de ChessTab'ı açtığınızda ulaşır. Hamle gelince ses çalar ve haberi menü çubuğunda görünür. Masada serbest yazı yoktur, yalnızca hazır sözler vardır.
+
+**Bilinmesi gerekenler**
+
+- Arkadaş oyunları davet kodundan türetilen anahtarla uçtan uca şifrelenir; röle hamleleri ve adları göremez. **Rakip bul** ile kurulan masaların anahtarını ise röle üretir (saklamaz), dolayısıyla bu oyunlar sunucudan gizli sayılmaz.
+- Tanımadığınız rakiplere, elle yazdığınız ad yerine uygulamanın ürettiği bir ad gösterilir.
+- Süre (satranç saati) yoktur, gerçek rakiplerle oyunlar puanınızı değiştirmez ve rakibin bilgisayar yardımı alması engellenemez.
+- Masalar Mac'e özeldir; senkron açık olsa da diğer Mac'inize taşınmaz. Kodlar yalnızca sizin okuyabildiğiniz `friends.json` dosyasında durur.
+- Rölede 180 gün değişmeyen masa silinir; oyun iki Mac'te kayıtlı olduğundan sonraki bağlantıda yeniden kurulur.
+
 ## Bilgisayarlar arası senkron
 
 Kapalı gelir. Açmak için:
@@ -92,7 +111,7 @@ Hesap açılmaz, ücret ödenmez. İki Mac de açıkken hamle, geri alma ve yeni
 
 ### Ne gönderilir
 
-- Senkron açıkken uygulama `chesstab-sync.afatiht.workers.dev` adresindeki röleye şifreli bir bağlantı (WebSocket) kurar ve açık tutar. Senkron kapalıyken bu adrese hiç bağlanmaz.
+- Senkron açıkken uygulama `chesstab-sync.afatiht.workers.dev` adresindeki röleye şifreli bir bağlantı (WebSocket) kurar ve açık tutar. Senkron kapalıyken ve gerçek rakiplerle masanız yokken bu adrese hiç bağlanmaz.
 - Oyun ve defter Mac'inizden çıkmadan AES-256-GCM ile şifrelenir. Şifreleme anahtarı röleye gönderilmez; röle içeriği okuyamaz.
 - Röle şunları görür: anahtardan türetilen rastgele görünümlü oda kimliği, IP adresiniz, bağlantı zamanları, verinin boyutu ve o an kaç Mac'in bağlı olduğu.
 - Rölede yalnızca son şifreli kopya tutulur; 180 gün boyunca değişmezse silinir. Senkronu kapatmak bu kopyayı hemen silmez.
@@ -102,7 +121,7 @@ Rölenin kaynağı: [sync-server/worker.js](sync-server/worker.js)
 
 ## Verileriniz
 
-Oyun ve istatistikler Mac'inizde, `~/Library/Application Support/ChessTab` klasöründe durur. Uygulama internete iki nedenle bağlanır: GitHub'da yeni sürüm olup olmadığına bakıp güncellemeyi indirmek ve, yalnızca siz açtıysanız, yukarıda anlatılan senkron.
+Oyun ve istatistikler Mac'inizde, `~/Library/Application Support/ChessTab` klasöründe durur. Uygulama internete üç nedenle bağlanır: GitHub'da yeni sürüm olup olmadığına bakıp güncellemeyi indirmek ve, yalnızca siz kullanırsanız, yukarıda anlatılan gerçek rakipler ve senkron.
 
 Uygulamayı kaldırmak için ChessTab'dan çıkıp `ChessTab.app` dosyasını silin. Kayıtlı oyunu da silmek isterseniz yukarıdaki klasörü kaldırın.
 
@@ -116,7 +135,7 @@ swift run ChessTab                 # paketlemeden çalıştırır (yalnızca mac
 ./scripts/build-app.sh --native    # yalnızca bu Mac'in mimarisi, daha hızlı
 ```
 
-Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
+Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest`, iki oyuncuyu gerçek röle üzerinden aynı masaya oturtmak için `--duel-selftest` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
 
 Yeni sürüm yayımlamak için `VERSION` dosyasını güncelleyin ve aynı numarayla bir etiket gönderin (örneğin `v1.2.0`); gerisini GitHub Actions yapar.
 

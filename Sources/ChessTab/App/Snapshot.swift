@@ -96,10 +96,89 @@ import SwiftUI
         try shoot("senkron-secim", one)
         state.sync = nil
 
+        try renderDuels(to: directory, scratch: scratch, settings: settings, state: state, store: white)
+
         settings.boardSize = 320
         let black = try makeStore("siyah")
         play(black, as: .black, moves: ["e7e5", "b8c6", "g8f6", "f8e7", "e8g8", "d7d6", "c8e6", "h7h6"], count: 4)
         try shoot("siyah-320", black)
+    }
+
+    // MARK: Gerçek rakip
+
+    /// İki oyuncu ağ olmadan, halleri elden ele vererek oynar.
+    private static func renderDuels(to directory: URL, scratch: URL, settings: AppSettings, state: PanelState, store: GameStore) throws {
+        let mine = DuelHub(settings: settings, directory: scratch.appendingPathComponent("masa-1"), server: nil)
+        let other = DuelHub(settings: settings, directory: scratch.appendingPathComponent("masa-2"), server: nil)
+        mine.setNick("Uykusuz Vezir")
+        other.setNick("Demli Fil")
+        state.duels = mine
+        defer { state.duels = nil }
+        func shoot(_ name: String, _ screen: Screen) throws {
+            let view = RootView(store: store, settings: settings, panel: state, initialScreen: screen)
+            try render(view, to: directory.appendingPathComponent(name + ".png"))
+        }
+        try shoot("rakip-bos", .tables)
+        let id = try mine.invite()
+        guard let table = mine.table(id) else { throw RenderError(errorDescription: "Masa açılmadı") }
+        table.showcase()
+        try shoot("rakip-davet", .duel(id))
+
+        guard let guest = other.table(try other.join(table.session.code.invitation)) else { throw RenderError(errorDescription: "Masaya oturulamadı") }
+        guest.showcase()
+        let (a, b) = (table.session, guest.session)
+        a.received(rev: 0, payload: nil)
+        var rev = 0
+        var room: DuelState?
+        func exchange() {
+            var isBusy = true
+            while isBusy {
+                isBusy = false
+                for (one, two) in [(a, b), (b, a)] {
+                    guard let put = one.takePut() else { continue }
+                    isBusy = true
+                    if put.base == rev {
+                        rev += 1
+                        room = put.state
+                        one.acknowledged(rev: rev)
+                        two.received(rev: rev, payload: room)
+                    } else {
+                        one.received(rev: rev, payload: room, rejectingPut: true)
+                    }
+                }
+            }
+        }
+        exchange()
+        b.received(rev: rev, payload: room)
+        exchange()
+        table.showcase()
+        func play(_ moves: [String]) {
+            for uci in moves {
+                guard let move = Move(uci: uci) else { continue }
+                for session in [a, b] where session.isMyTurn && session.store.game.position.sideToMove == session.myColor {
+                    _ = session.store.drop(from: move.from, to: move.to)
+                    break
+                }
+                exchange()
+            }
+        }
+        play(["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5"])
+        b.say(1)
+        exchange()
+        _ = try mine.invite()
+        try shoot("rakip-oyun", .duel(id))
+        b.offerDraw()
+        exchange()
+        try shoot("rakip-masalar", .tables)
+        try shoot("rakip-kapi", .newGame)
+        b.resign()
+        exchange()
+        try shoot("rakip-sonuc", .duel(id))
+        settings.boardSize = 320
+        settings.themeID = BoardTheme.all.first { $0.isDark }?.id ?? settings.themeID
+        try shoot("rakip-320", .duel(id))
+        try shoot("rakip-320-masalar", .tables)
+        settings.themeID = "ceviz"
     }
 
     // MARK: Oyun

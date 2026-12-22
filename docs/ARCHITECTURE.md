@@ -1,6 +1,6 @@
 # ChessTab mimarisi
 
-macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi ikidir: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron. Senkron kapalıyken oyun verisi hiçbir yere gönderilmez.
+macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi üçtür: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron; kullanıcı masa açtıysa gerçek rakiple oyun. Son ikisi kullanılmıyorsa oyun verisi hiçbir yere gönderilmez.
 
 ## Konsept: Satranç Kıraathanesi
 Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavimlerdir; her birinin gücü, tarzı ve dili farklıdır. Rakip düşünürken çay bardağı dolar. Görsel dil: sıcak, zanaatkâr, sakin (ceviz kakma, İznik çinisi, ebru, mermer). Neon, cam efekti yığını ve genel geçer mor gradyan yok.
@@ -9,7 +9,7 @@ Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavim
 | Modül | İçerik | Platform |
 |---|---|---|
 | `ChessCore` | Kurallar, arama motoru, açılışlar, rakipler, koç, bulmacalar | her yer |
-| `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik, senkron çekirdeği | her yer |
+| `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik, senkron ve gerçek rakip çekirdeği | her yer |
 | `ChessTab` | SwiftUI/AppKit arayüz | macOS |
 
 Görünümler durumu yalnızca `GameStore`, `AppSettings` ve `PanelState`ten okur; değişiklik yalnızca `GameStore` niyetleriyle yapılır.
@@ -77,6 +77,18 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 - **Boyut.** Yük 60 KB'yi aşarsa önce en eski koç yorumlarının metni düşer.
 - **Şifre.** 160 bitlik anahtardan HKDF-SHA256 ile oda kimliği (`oda`) ve AES-256-GCM anahtarı (`yük`) türetilir; oda kimliği doğrulanan ek veridir. Açılamayan ya da daha yeni sürümden gelen yükün üstüne asla yazılmaz.
 - **Anahtarın yeri.** Anahtar Zinciri yerine 0600 izinli `sync-key` dosyası: uygulama geliştirici kimliğiyle imzalı olmadığından Anahtar Zinciri her güncellemede izin sorardı. Dosyanın varlığı senkronun açık olduğu anlamına gelir.
+
+## Gerçek rakip
+
+`DuelCore` (kurallar) ve `DuelSession` (durum makinesi) `ChessPlay` içindedir ve ağ bilmez; `DuelLink` tek masanın bağlantısı, `DuelHub` masalar + takma ad + salondur.
+
+- **Masa = oda.** Senkronla aynı röle ve ileti biçimi kullanılır. Davet kodu 80 rastgele bittir (`KAHVE-` + 20 harf, son dördü denetim); oda kimliği ve AES-GCM anahtarı ondan ayrı bir HKDF tuzuyla (`ChessTab arkadaş v1`) türetilir.
+- **Ortak hal + bekleyen eylemler.** Görünen hal, röledeki son `DuelState` üstüne onaylanmamış `DuelAction`ların uygulanmışıdır. `conflict` gelince eylemler yeni halin üstüne yeniden uygulanır. Her eylem oyun ve hamle numarası taşıdığından ikinci kez uygulanamaz; onayı yolda kaybolan yazma da zararsızdır.
+- **Denetim.** Uzaktan gelen her hal `isPlausible` ile sınanır: rakip bizim adımıza oynayamaz, terk edemez, beraberliği kabul edemez, geçmişi değiştiremez. Uymayan hal masayı durdurur. Kendi geçmişimizin eski bir kopyası gelirse (silinen oda) bizimki yeniden yazılır.
+- **Tahta.** Her masanın `GameStore(duel:)` ile kurulan ayrı bir deposu vardır: motor, koç, ipucu, geri alma, defter ve kayıt kapalıdır. Ana oyun ve senkron bundan etkilenmez.
+- **Salon.** `Lobby` Durable Object bekleyen iki oyuncuya aynı rastgele kodu verir ve bir şey saklamaz. Bu masaların anahtarını sunucu bir an için bilir. 20 saniyede gelmeyen rakibin masası bozulur, arama sürer.
+- **Adlar.** `Nickname` üretir ve temizler. Yabancının elle yazdığı ad gösterilmez, kimliğinden türetilen üretilmiş bir ad geçer. Aynı nedenle masada serbest yazı yoktur, `DuelRemark` hazır sözleri vardır.
+- **Kayıt.** `friends.json` (0600). Kalkılan masa, haberi röleye ulaşana dek listede görünmeden bekler.
 
 ## Güncelleme
 Tek sürüm kaynağı kökteki `VERSION` dosyasıdır. `v*` etiketi `release.yml` akışını çalıştırır; akış uygulamayı derler, test eder ve `ChessTab.zip`i GitHub Releases'e koyar.
