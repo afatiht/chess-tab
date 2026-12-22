@@ -308,7 +308,7 @@ private struct BubbleShape: Shape {
 
     var body: some View {
         let pieces = captured
-        let lead = materialLead
+        let lead = store.mode == .match ? materialLead : 0
         HStack(spacing: Gap.xs) {
             HStack(spacing: -7) {
                 ForEach(Array(pieces.enumerated()), id: \.offset) { item in
