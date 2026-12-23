@@ -52,13 +52,6 @@ jobs:
       - name: Gerçek rakip denemesi
         timeout-minutes: 2
         run: dist/ChessTab.app/Contents/MacOS/ChessTab --duel-selftest
-      - name: Ekran görüntüleri (Intel)
-        timeout-minutes: 5
-        run: dist/ChessTab.app/Contents/MacOS/ChessTab --snapshot "$PWD/snapshots-intel"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ekran-goruntuleri-intel
-          path: snapshots-intel
 
       - name: DMG denemesi
         timeout-minutes: 2
