@@ -183,7 +183,8 @@ import SwiftUI
         if link.status == .offline {
             return session.isSettled || session.isWaitingForRival ? "Bağlantı yok, yeniden deneniyor." : "Bağlantı yok. Hamlen bağlanınca gönderilecek."
         }
-        if session.isWaitingForRival { return session.summary }
+        // Başlıkta ve masanın ortasında zaten yazıyor.
+        if session.isWaitingForRival { return "" }
         if !store.isLive { return "Geçmişe bakıyorsun: \(store.ply)/\(store.game.moves.count)" }
         if session.isRivalGone { return "Rakibin masadan kalktı." }
         if store.result != nil {

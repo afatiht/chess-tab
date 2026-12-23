@@ -24,6 +24,8 @@ import SwiftUI
     var body: some View {
         VStack(spacing: Gap.m) {
             ScreenHeader(title: "Müdavimler") { navigate(.game) }
+            // Listenin dışında: seçili rakibe kaydırınca gözden kaybolmasın.
+            if let duels { DuelEntryCard(hub: duels) { navigate(.tables) } }
             opponentList
             footer
         }
@@ -33,7 +35,6 @@ import SwiftUI
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: Gap.s) {
-                    if let duels { DuelEntryCard(hub: duels) { navigate(.tables) } }
                     DailyPuzzleCard(info: DailyPuzzleInfo(stats: store.stats)) { puzzle in
                         store.startPuzzle(puzzle)
                         navigate(.game)

@@ -39,9 +39,9 @@ import SwiftUI
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: Gap.m) {
                     NickCard(hub: hub)
+                    tableList
                     invitation
                     SearchCard(hub: hub)
-                    tableList
                 }
                 .padding(1)
             }
