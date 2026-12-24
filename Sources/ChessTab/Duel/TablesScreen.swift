@@ -175,9 +175,8 @@ import SwiftUI
             SectionTitle("Tanımadığın biriyle oyna")
             if hub.search == .searching {
                 HStack(spacing: Gap.m) {
-                    TeaGlassView(isBrewing: true, size: 30)
+                    WaitingGlass(size: 30)
                         .frame(width: 30, height: 34)
-                        .accessibilityHidden(true)
                     DuelNote("Salona bakılıyor… Paneli kapatabilirsin; rakip gelince menü çubuğunda haber verilir.")
                 }
                 Button("Aramayı bırak") { hub.stopSearch() }
@@ -253,7 +252,7 @@ extension DuelSession {
     /// Listede ve başlıkta tek satırlık durum
     var summary: String {
         if problem != nil { return "Masa durduruldu" }
-        if isWaitingForRival { return kind == .friend ? "Davet bekliyor" : "Rakibin geliyor…" }
+        if isWaitingForRival { return kind == .stranger ? "Rakibin geliyor…" : isGuest ? "Arkadaşın bekleniyor" : "Davet bekliyor" }
         if isRivalGone { return "Masadan kalktı" }
         if isRematchAsked { return "Rövanş istiyor" }
         if !isRunning { return wantsRematch ? "Rövanş cevabı bekleniyor" : "Oyun bitti" }
@@ -263,6 +262,24 @@ extension DuelSession {
 }
 
 // MARK: Ortak parçalar
+
+/// Beklerken demlenen bardak. Pil harcamasın diye iki dakika sonra ve panel kapalıyken durur.
+@MainActor struct WaitingGlass: View {
+    let size: CGFloat
+    var isVisible = true
+    @State private var isBrewing = true
+
+    var body: some View {
+        TeaGlassView(isBrewing: isBrewing, size: size)
+            .accessibilityHidden(true)
+            .task(id: isVisible) {
+                isBrewing = isVisible
+                guard isVisible else { return }
+                try? await Task.sleep(for: .seconds(120))
+                if !Task.isCancelled { isBrewing = false }
+            }
+    }
+}
 
 @MainActor struct OnlineDot: View {
     @Environment(\.boardTheme) private var theme
