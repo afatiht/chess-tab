@@ -12,51 +12,26 @@ Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavim
 | `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik, senkron ve gerçek rakip çekirdeği | her yer |
 | `ChessTab` | SwiftUI/AppKit arayüz | macOS |
 
-Görünümler durumu yalnızca `GameStore`, `AppSettings` ve `PanelState`ten okur; değişiklik yalnızca `GameStore` niyetleriyle yapılır.
+Görünümler durumu gözlemlenebilir nesnelerden okur: oyun `GameStore`, tercihler `AppSettings`, panel `PanelState`; güncelleme, senkron ve gerçek rakip masaları `PanelState` üzerinden `Updater`, `SyncClient` ve `DuelHub`. Oyun yalnızca `GameStore` niyetleriyle değişir; masadaki tahtanın hamleleri de aynı niyetlerden geçip `DuelSession`a gider. Diğer nesneler de durumlarını kendi yöntemleriyle değiştirir, görünümler doğrudan yazmaz (tercihler dışında).
 
-## Arayüz modülü sözleşmesi (dosya sahipliği ve imzalar)
-Hepsi `internal`, tüm görünümler `@MainActor`. Bir dosya yalnızca kendi sahibinin tanımladığı tipleri içerir.
+## Arayüz modülü
+Hepsi `internal`, tüm görünümler `@MainActor`. İmzaların güncel hali kaynaktadır.
 
-**Theme/BoardTheme.swift**
-```swift
-struct BoardTheme: Identifiable {
-  let id: String; let name: String            // "ceviz" Ceviz, "iznik" İznik, "gece" Gece Kahvesi, "mermer" Mermer, "ebru" Ebru
-  let lightSquare, darkSquare: Color
-  let frame, frameText: Color                 // çerçeve ve koordinatlar
-  let background, surface: Color              // panel zemini, kart zemini
-  let text, secondaryText, accent: Color
-  let lastMove, selection, target, check, hint: Color
-  let isDark: Bool
-  static let all: [BoardTheme]
-  static func with(id: String) -> BoardTheme  // bilinmiyorsa ceviz
-}
-extension EnvironmentValues { var boardTheme: BoardTheme }   // yazılabilir
-extension Color { init(hex: String) }
-```
-**Theme/BoardSurface.swift** `struct BoardSurface: View { init(theme:) }` – kareler + malzeme dokusu (Canvas ile, deterministik; taş/koordinat yok), köşesiz tam kare.
+| Klasör | İş |
+|---|---|
+| [Theme/](../Sources/ChessTab/Theme) | `BoardTheme` (`boardTheme` ortam değeri), ham renkler `BoardPalette`, kare ve malzeme dokusu `BoardSurface`. `Contrast`, yazı ve kalite renklerinin her temada en az 4.5:1 karşıtlık verdiğini `--contrast-check` ile sınar |
+| [Pieces/](../Sources/ChessTab/Pieces) | Vektör taşlar: `PieceView`, `PieceSets` (Klasik, Selçuklu) |
+| [Board/](../Sources/ChessTab/Board) | `BoardView`: yüzey, işaretler, taşlar, sürükleme, terfi seçici, koç rozeti, oklar, klavye imleci, VoiceOver. `size` çerçeve dahil kenardır; `takesFocus` açılışta klavye odağını tahtaya verir, tahtanın kullanmadığı tuşlar üst görünüme kalır. Ana oyunun duyuruları (rakip hamlesi, ipucu, bulmaca, koç uyarısı, sonuç) buradadır |
+| [Effects/](../Sources/ChessTab/Effects) | `SoundPlayer` (sentez sesler), `CelebrationView`, `TeaGlassView`; Reduce Motion'a uyarlar |
+| [Views/](../Sources/ChessTab/Views) | `RootView` ve ekranlar; ortak ölçüler `PanelMetrics` |
+| [App/](../Sources/ChessTab/App) | `AppDelegate`, `StatusItemController`, `PanelController`, `PanelState`, `HotKey`, `Snapshot` (`--snapshot <klasör>` arayüzü PNG olarak çizer ve çıkar) |
 
-**Pieces/** `struct PieceView: View { init(piece: Piece, setID: String, size: CGFloat) }`, `enum PieceSets { static let all: [(id: String, name: String)] }` – "klasik" Klasik, "selcuklu" Selçuklu, `struct PieceShape`…
-
-**Board/BoardView.swift** `struct BoardView: View { init(store: GameStore, settings: AppSettings, size: CGFloat) }` – yüzey, işaretler, taşlar, sürükleme, terfi seçici, koç rozeti, ipucu oku, koordinat, klavye. Çerçeve payı dahil toplam kenar `size`.
-
-**Effects/SoundPlayer.swift** `@MainActor final class SoundPlayer { init(settings: AppSettings); func play(_ event: GameEvent) }`
-**Effects/CelebrationView.swift** `struct CelebrationView: View { init(trigger: Int) }` – trigger artınca konfeti (ince kâğıt/çini parçaları), tıklamayı engellemez, Reduce Motion'a uyar.
-**Effects/TeaGlassView.swift** `struct TeaGlassView: View { init(isBrewing: Bool, size: CGFloat) }` – ince belli bardak; düşünürken dolar ve tüter.
-
-**Views/RootView.swift** `struct RootView: View { init(store: GameStore, settings: AppSettings, panel: PanelState) }` – içerik boyutu kendiliğinden (intrinsic); yükseklik ≤ 760 pt (tahta 400 iken).
-
-**App/PanelState.swift**
-```swift
-@MainActor @Observable final class PanelState {
-  private(set) var isPinned: Bool; private(set) var isVisible: Bool
-  func togglePin(); func close()
-  var launchAtLogin: Bool        // SMAppService
-}
-```
-**App/** AppDelegate, StatusItemController, FloatingPanel, HotKey, Snapshot (`ChessTab --snapshot <klasör>` arayüzü PNG olarak çizer ve çıkar).
+**Tahta boyu.** `AppSettings.preferredBoardSize` kullanıcının seçimi, `boardSize` gösterilendir. `PanelController`, panelin ekranına sığan sınırı (`boardLimit`) açılışta, ekran değişince ve üstteki şeritler açılıp kapandıkça yeniden hesaplar; sınır kaydedilmez.
 
 ## Kalıcılık
 Her hamleden sonra `~/Library/Application Support/ChessTab/state.json` atomik yazılır; bozuksa `state.backup.json` denenir. Kayıt, konum değil **başlangıç FEN + UCI hamleler**dir; böylece geri alma, üç tekrar ve zaman makinesi yeniden açılışta da çalışır.
+
+Paketlenmeden (`swift run`) çalışan kopyada tek kopya koruması yoktur; kurulu uygulamanın dosyalarına yazmasın diye `ChessTab-gelistirme` klasörünü kullanır.
 
 `state.json` ayrıca defteri (`ledger`), cihaz kimliğini ve maçın izini taşır. 1.0.0 kaydında bunlar yoktur; eldeki istatistik toplamı bu cihazın tabanı olur. `stats` alanı yalnız özettir, 1.0.0'ın da okuyabilmesi için yazılır.
 
@@ -91,7 +66,22 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 - **Kayıt.** `friends.json` (0600). Kalkılan masa, haberi röleye ulaşana dek listede görünmeden bekler.
 
 ## Güncelleme
-Tek sürüm kaynağı kökteki `VERSION` dosyasıdır. `v*` etiketi `release.yml` akışını çalıştırır; akış uygulamayı derler, test eder ve `ChessTab.zip`i GitHub Releases'e koyar.
-- `ChessPlay/UpdateCore.swift`: sürüm karşılaştırma ve GitHub yanıtını çözme (her platformda test edilir)
-- `ChessTab/Update/Updater.swift`: `@MainActor @Observable final class Updater` – denetle, indir, doğrula, yerine koy, yeniden başlat
-- `ChessTab/Update/UpdateViews.swift`: `UpdateBanner(updater:)` ve `UpdateSettingsRow(updater:)`
+Tek sürüm kaynağı kökteki `VERSION` dosyasıdır.
+- `ChessPlay/UpdateCore.swift`: sürüm karşılaştırma, GitHub yanıtını ve imzayı çözme, yeniden başlatma betiği (her platformda test edilir)
+- `ChessPlay/UpdateKey.swift`: gömülü yayıncı anahtarı (açık yarısı)
+- `ChessTab/Update/Updater.swift`: denetle, indir, doğrula, yerine koy, yeniden başlat
+- `ChessTab/Update/UpdateViews.swift`: panel şeridi ve ayar satırı
+
+**Yayın.** `v*` etiketi `release.yml` akışını çalıştırır. Akış notları (`surum-notlari/`) denetler, testleri koşar, uygulamayı paketler, arşivden çıkan kopyayı açıp dener (`scripts/check-app.sh`), dosyaları **taslak** sürüme yükler, özetleri karşılaştırır ve en son yayımlar. Böylece uygulama dosyası eksik bir sürüm görmez. Yayımlanmış sürümün dosyası değiştirilmez.
+
+`ChessTab.dmg` elle kurulum, `ChessTab.zip` uygulama içi güncelleme içindir; DMG'nin içindeki kopya o arşivden çıkar.
+
+**Güven zinciri.** Uygulama noter onaylı değildir, imzası yereldir (ad-hoc). Bu imza dosyanın bozulmadığını gösterir, kimden geldiğini göstermez.
+1. Sürüm bilgisi ve dosyalar yalnız GitHub'dan, HTTPS ile alınır; adresler denetlenir.
+2. Arşivin boyutu ve SHA-256 özeti GitHub'ın bildirdiğiyle aynı olmalıdır. Uymazsa "Yeniden dene" önce sürüm bilgisini tazeler.
+3. `UpdateKey.publicKey` doluysa `ChessTab.zip.sig` zorunludur: arşivin baytları üzerinde Ed25519 imzası. Gizli anahtar yalnız `UPDATE_SIGNING_KEY` sırrında ve sahibinin yedeğindedir. Anahtar boşken (varsayılan) bu adım yoktur ve güven GitHub hesabına dayanır.
+4. Paketin kimliği, sürümü ve kod imzası denetlenir, sonra yerine konur.
+
+**Geri dönüş.** Eski uygulama aynı klasörde `.ChessTab-onceki.app` olarak bekler. Yeni sürüm beş saniye çalışınca (ya da düzgün kapatılınca) numarasını `updateConfirmedVersion` ayarına yazar ve yeniden başlatma betiği yedeği siler. Yeni sürüm iki denemede de çalışır halde görülmezse betik yedeği geri koyar; eski sürüm bunu bir kez söyler ve aynı sürümü kendiliğinden yeniden önermez. Uygulama çalışıyor ama onay gelmediyse hiçbir şey geri alınmaz.
+
+**Derleme akışı.** `build.yml` testleri, paketlemeyi ve panelsiz açılış denemesini Intel makinede yapar; orada Metal olmadığından arayüz görüntüleri Apple silicon makinede alınır. O makine bulunamayıp iş hiç başlamazsa `yeniden-dene.yml` koşuyu bir kez yeniden başlatır.
