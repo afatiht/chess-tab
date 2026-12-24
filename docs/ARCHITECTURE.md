@@ -84,4 +84,4 @@ Tek sürüm kaynağı kökteki `VERSION` dosyasıdır.
 
 **Geri dönüş.** Eski uygulama aynı klasörde `.ChessTab-onceki.app` olarak bekler. Yeni sürüm beş saniye çalışınca (ya da düzgün kapatılınca) numarasını `updateConfirmedVersion` ayarına yazar ve yeniden başlatma betiği yedeği siler. Yeni sürüm iki denemede de çalışır halde görülmezse betik yedeği geri koyar; eski sürüm bunu bir kez söyler ve aynı sürümü kendiliğinden yeniden önermez. Uygulama çalışıyor ama onay gelmediyse hiçbir şey geri alınmaz.
 
-**Derleme akışı.** `build.yml` testleri, paketlemeyi ve panelsiz açılış denemesini Intel makinede yapar; orada Metal olmadığından arayüz görüntüleri Apple silicon makinede alınır. O makine bulunamayıp iş hiç başlamazsa `yeniden-dene.yml` koşuyu bir kez yeniden başlatır.
+**Derleme akışı.** `build.yml` testleri ve paketlemeyi Intel makinede yapar. Orada Metal olmadığından macOS uygulamayı ilk çizimde kapatır; `check-app.sh` yalnız bu nedeni hoş görür. Uygulamanın açık kaldığı ve arayüz görüntüleri Apple silicon makinede denenir, bu yüzden etiketi o iş geçtikten sonra gönderin. O makine bulunamayıp iş hiç başlamazsa `yeniden-dene.yml` koşuyu bir kez yeniden başlatır.

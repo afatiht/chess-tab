@@ -20,7 +20,7 @@ for arch in arm64 x86_64; do
 done
 
 if running >/dev/null; then fail "$NAME zaten açık; önce kapat."; fi
-# İlk açılışta panel kendiliğinden gösterilir. Intel sanal makinelerde Metal olmadığından panel çizilmeden denenir.
+# İlk açılışta panel kendiliğinden gösterilir; denetim onu açtırmaz.
 defaults write "$BUNDLE_ID" hasLaunched -bool true
 open "$app" || fail "Uygulama açılamadı."
 for _ in $(seq "$SECONDS_ALIVE"); do
@@ -28,15 +28,23 @@ for _ in $(seq "$SECONDS_ALIVE"); do
     if pid="$(running)"; then started=true; elif [ "${started:-false}" = true ]; then break; fi
 done
 if ! pid="$(running)"; then
-    # Swift'in son sözü yalnız doğrudan çalıştırınca görünür; çökme raporu da birkaç saniye gecikir.
-    "$binary" & direct=$!
+    # Son söz yalnız doğrudan çalıştırınca görünür.
+    words="$(mktemp)"
+    "$binary" 2>"$words" & direct=$!
     sleep 5
     if kill "$direct" 2>/dev/null; then echo "Doğrudan çalıştırınca açık kaldı."; else wait "$direct" || echo "Çıkış kodu: $?"; fi
-    for _ in $(seq 20); do
+    cat "$words"
+    # GitHub'ın Intel makinelerinde Metal aygıtı yoktur; çizime kadar gelen uygulamayı macOS kapatır. Başka her neden hatadır.
+    if [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n kern.hv_vmm_present)" = 1 ] \
+        && grep -q "MTLLoader.*Target device architecture is nil" "$words"; then
+        printf '%sUygulama başladı ama bu sanal makinede ekran kartı yok; açık kaldığı burada denenemedi.\n' "${GITHUB_ACTIONS:+::warning::}"
+        exit 0
+    fi
+    for _ in $(seq 20); do # Çökme raporu birkaç saniye gecikir
         if compgen -G "$HOME/Library/Logs/DiagnosticReports/$NAME*" >/dev/null; then break; fi
         sleep 1
     done
-    cat "$HOME/Library/Logs/DiagnosticReports/$NAME"* 2>/dev/null | cut -c1-400 | head -260 || true
+    cat "$HOME/Library/Logs/DiagnosticReports/$NAME"* 2>/dev/null | cut -c1-4000 | sed -n 1,80p || true
     fail "Uygulama açıldıktan sonra kapandı."
 fi
 kill $pid

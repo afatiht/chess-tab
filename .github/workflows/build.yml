@@ -64,7 +64,7 @@ jobs:
           ./scripts/build-app.sh
           ./scripts/make-dmg.sh
 
-      # Panel çizmeden açar; arm64 makine bulunamadığında da uygulamanın açıldığı bilinsin
+      # Bu makinede ekran kartı yoktur: uygulama çizime kadar gelir. Açık kaldığını Apple silicon işi dener
       - name: Paketi doğrula ve aç
         timeout-minutes: 3
         run: |
