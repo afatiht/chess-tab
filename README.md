@@ -113,7 +113,7 @@ Hesap açılmaz, ücret ödenmez. İki Mac de açıkken hamle, geri alma ve yeni
 
 - Senkron açıkken uygulama `chesstab-sync.afatiht.workers.dev` adresindeki röleye şifreli bir bağlantı (WebSocket) kurar ve açık tutar. Senkron kapalıyken ve gerçek rakiplerle masanız yokken bu adrese hiç bağlanmaz.
 - Oyun ve defter Mac'inizden çıkmadan AES-256-GCM ile şifrelenir. Şifreleme anahtarı röleye gönderilmez; röle içeriği okuyamaz.
-- Röle şunları görür: anahtardan türetilen rastgele görünümlü oda kimliği, IP adresiniz, bağlantı zamanları, verinin boyutu ve o an kaç Mac'in bağlı olduğu.
+- Röle şunları görür: anahtardan türetilen rastgele görünümlü oda kimliği, IP adresiniz, bağlantı zamanları, verinin boyutu ve o an kaç Mac'in bağlı olduğu. Gerçek rakiple oyunda ayrıca her açılışta değişen rastgele bir bağlantı numarası gönderilir; eski bağlantınız rakibiniz sanılmasın diye kullanılır.
 - Rölede yalnızca son şifreli kopya tutulur; 180 gün boyunca değişmezse silinir. Barındırma sağlayıcısı (Cloudflare) eski şifreli kopyaları yedek olarak 30 güne kadar saklayabilir. Senkronu kapatmak bu kopyaları hemen silmez.
 - Şifreli verinin içinde adınız ya da bilgisayarınızın adı yoktur; Mac'leri ayırt etmek için yalnızca rastgele bir cihaz numarası bulunur.
 
