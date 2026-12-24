@@ -1,0 +1,37 @@
+# GitHub boş makine bulamadığında (çoğunlukla arm64) iş hiç başlamadan düşer ve kod sağlamken derleme kırmızı görünür.
+# Yalnız böyle düşen koşu bir kez yeniden başlatılır. workflow_run akışları varsayılan daldaki sürümleriyle çalışır.
+name: Makinesiz kalan işleri yeniden dene
+on:
+  workflow_run:
+    workflows: ["macOS derleme"]
+    types: [completed]
+permissions:
+  actions: write
+  checks: read
+jobs:
+  yeniden:
+    if: ${{ github.event.workflow_run.run_attempt == 1 && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Nedenine bak, gerekiyorsa yeniden başlat
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.runner_id // 0) \(.steps | length)"')"
+          [[ -n "$jobs" ]] || { echo "Düşen iş yok"; exit 0; }
+          while read -r id runner steps; do
+            if [[ "$runner" != 0 || "$steps" != 0 ]]; then echo "İş $id bir makinede çalıştı; yeniden denenmez"; exit 0; fi
+            notes="$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')"
+            if [[ "$notes" != *"not acquired by Runner"* ]]; then echo "İş $id başka nedenle düştü; yeniden denenmez"; exit 0; fi
+          done <<< "$jobs"
+
+          # Eski koşuyu başlatmak aynı daldaki yenisini iptal ederdi
+          latest="$(gh api -X GET "repos/$GH_REPO/actions/workflows/build.yml/runs" -f branch="$BRANCH" -f per_page=1 --jq '.workflow_runs[0].id')"
+          if [[ "$latest" != "$RUN_ID" ]]; then echo "Dalda daha yeni bir koşu var"; exit 0; fi
+          gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "::notice::Makine bulunamayan işler yeniden başlatıldı: $RUN_ID"
