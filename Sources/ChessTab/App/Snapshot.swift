@@ -69,6 +69,11 @@ import SwiftUI
         try shoot("taslar-selcuklu", white)
         settings.pieceSetID = "klasik"
 
+        let broken = scratch.appendingPathComponent("bozuk", isDirectory: true)
+        try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
+        try Data("bozuk".utf8).write(to: broken.appendingPathComponent("state.json"))
+        try shoot("kayit-uyarisi", try makeStore("bozuk"))
+
         let puzzles = try makeStore("bulmaca")
         puzzles.startPuzzle(PuzzleLibrary.daily(day: 0))
         try shoot("bulmaca", puzzles)
