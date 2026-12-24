@@ -34,7 +34,7 @@ import SwiftUI
             }
             .frame(height: PanelMetrics.captured)
             CoachLine(store: store, settings: settings)
-                .frame(height: PanelMetrics.coach)
+                .frame(height: PanelMetrics.coachHeight(settings))
             VStack(spacing: Gap.xs) {
                 MoveStrip(store: store, showsQuality: settings.coachOn)
                     .frame(height: PanelMetrics.strip)
@@ -475,27 +475,33 @@ private struct BubbleShape: Shape {
         Text(verbatim: text)
             .font(.system(size: 12))
             .foregroundStyle(theme.secondaryText)
-            .lineLimit(2)
+            .lineLimit(lineLimit)
     }
+
+    /// Satırın yüksekliğine sığan satır sayısı.
+    private var lineLimit: Int { PanelMetrics.coachHeight(settings) > PanelMetrics.coach ? 4 : 2 }
 
     private func reviewText(index: Int, review: MoveReview) -> some View {
         let san = index < store.game.sans.count ? turkishSAN(store.game.sans[index]) : ""
         let title = Text(verbatim: "\(san) · \(review.quality.title). ")
             .fontWeight(.semibold)
             .foregroundColor(theme.text)
-        let comment = Text(verbatim: review.comment).foregroundColor(theme.secondaryText)
+        let text = review.text(detailed: settings.coachDetailOn)
+        let comment = Text(verbatim: text).foregroundColor(theme.secondaryText)
         return (title + comment)
             .font(.system(size: 12))
-            .lineLimit(2)
+            .lineLimit(lineLimit)
             .minimumScaleFactor(0.88)
-            .help(review.comment)
+            .help(text)
     }
 
     /// Koç yorumunun yerine geçen anlık bilgi.
     private var note: (symbol: String, text: String)? {
         if store.isHinting { return ("lightbulb", "Koç tahtaya bakıyor…") }
         if store.isLive, let hint = store.hint {
-            return ("lightbulb.fill", "İpucu: \(turkishSAN(store.displayedPosition.san(hint)))")
+            let position = store.displayedPosition
+            let words = settings.coachDetailOn ? MoveWords.describe(hint, in: position) : turkishSAN(position.san(hint))
+            return ("lightbulb.fill", "İpucu: \(words)")
         }
         if store.isLive, store.premove != nil {
             return ("forward.fill", "Ön hamlen hazır, sıra sana gelince oynanacak.")

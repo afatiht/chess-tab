@@ -49,7 +49,7 @@ import SwiftUI
                     }
                 }
             }
-            BoardSizePicker(size: $settings.boardSize)
+            BoardSizePicker(size: $settings.boardSize, rows: Double(PanelMetrics.rowsHeight(settings) + PanelMetrics.padding * 2))
         }
     }
 
@@ -72,6 +72,7 @@ import SwiftUI
     private var play: some View {
         SettingsCard(title: "Oyun") {
             SettingToggle("Koç", detail: "Hamle rozetleri ve yorumlar", isOn: $settings.coachOn)
+            SettingToggle("Detaylı açıklama", detail: "Koç, hamleleri notasyonla değil sözcüklerle anlatır", isOn: $settings.coachDetailOn)
             SettingToggle("Rakibin sohbeti", detail: "Konuşma balonları", isOn: $settings.chatterOn)
             SettingToggle("Değerlendirme çubuğu", isOn: $settings.showEvalBar)
             SettingToggle("Gidilebilecek kareler", isOn: $settings.showLegalMoves)
@@ -232,6 +233,8 @@ import SwiftUI
 
 @MainActor private struct BoardSizePicker: View {
     @Binding var size: Double
+    /// Tahta dışındaki satırların ve kenar boşluğunun yüksekliği.
+    let rows: Double
     @Environment(\.boardTheme) private var theme
     private let options: [(size: Double, name: String)] = [(320, "Küçük"), (400, "Orta"), (480, "Büyük")]
 
@@ -244,8 +247,7 @@ import SwiftUI
                 ForEach(options, id: \.size) { option in
                     Button(option.name) { size = option.size }
                         .buttonStyle(CompactButtonStyle(prominent: option.size == size))
-                        // Tahta dışındaki satırlar 326 pt tutar.
-                        .disabled(option.size + 326 > Double(NSScreen.main?.visibleFrame.height ?? .infinity))
+                        .disabled(option.size + rows > Double(NSScreen.main?.visibleFrame.height ?? .infinity))
                         .accessibilityLabel("Tahta boyu: \(option.name)")
                         .accessibilityAddTraits(option.size == size ? .isSelected : [])
                 }

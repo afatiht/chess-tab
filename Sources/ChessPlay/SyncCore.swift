@@ -172,6 +172,8 @@ private struct PackedReview: Codable {
         try c.encode(review.bestSAN ?? "")
         try c.encode(review.comment)
         try c.encode(review.evaluation)
+        // Sonda ve isteğe bağlı: eski sürümler ilk yedi alanı okur, gerisine bakmaz.
+        if let detail = review.detail, !detail.isEmpty { try c.encode(detail) }
     }
 
     init(from decoder: Decoder) throws {
@@ -181,6 +183,7 @@ private struct PackedReview: Codable {
         let uci = try c.decode(String.self), san = try c.decode(String.self)
         review = MoveReview(quality: quality, loss: Double(loss) / 10, bestUCI: uci.isEmpty ? nil : uci, bestSAN: san.isEmpty ? nil : san,
                             comment: try c.decode(String.self), evaluation: try c.decode(Int.self))
+        if !c.isAtEnd, case let detail = try c.decode(String.self), !detail.isEmpty { review.detail = detail }
     }
 }
 
@@ -271,7 +274,9 @@ extension SyncGame {
         var merged = self
         for (index, theirs) in other.reviews where index < shared {
             guard let mine = merged.reviews[index] else { merged.reviews[index] = theirs; continue }
-            func rank(_ r: MoveReview) -> (Int, String, Double, Int) { (r.comment.isEmpty ? 0 : 1, r.comment, r.loss, r.evaluation) }
+            func rank(_ r: MoveReview) -> (Int, String, String, Double, Int) {
+                (r.comment.isEmpty ? 0 : 1, r.comment, r.detail ?? "", r.loss, r.evaluation)
+            }
             if rank(theirs) > rank(mine) { merged.reviews[index] = theirs }
         }
         return merged
@@ -361,7 +366,8 @@ public struct SyncPayload: Codable, Sendable, Equatable {
         return try encoder.encode(self)
     }
 
-    /// Sınıra sığmayan yükten önce en eski koç yorumlarının metni, sonra yorumların kendisi düşer. Yine sığmazsa nil.
+    /// Sınıra sığmayan yükten önce en eski koç yorumlarının ayrıntılı metni, sonra kısa metni, en son yorumların kendisi düşer.
+    /// Yine sığmazsa nil.
     func fitted(to limit: Int = SyncPayload.sizeLimit) -> SyncPayload? {
         var payload = self
         while let size = try? payload.encoded().count {
@@ -369,6 +375,12 @@ public struct SyncPayload: Codable, Sendable, Equatable {
             var excess = size - limit
             let order = payload.game.reviews.keys.sorted()
             guard !order.isEmpty else { return nil }
+            let detailed = order.filter { payload.game.reviews[$0]?.detail != nil }
+            for index in detailed where excess > 0 {
+                excess -= payload.game.reviews[index]?.detail?.utf8.count ?? 0
+                payload.game.reviews[index]?.detail = nil
+            }
+            guard detailed.isEmpty else { continue }
             let written = order.filter { payload.game.reviews[$0]?.comment.isEmpty == false }
             for index in written where excess > 0 {
                 excess -= payload.game.reviews[index]?.comment.utf8.count ?? 0

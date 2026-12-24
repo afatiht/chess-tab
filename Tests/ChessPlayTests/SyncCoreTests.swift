@@ -88,8 +88,8 @@ final class SyncCoreTests: XCTestCase {
         match.id = id; match.trail = trail; match.writer = "A"
         return SyncGame(match)
     }
-    private func review(_ comment: String, loss: Double = 1.23) -> MoveReview {
-        MoveReview(quality: .good, loss: loss, bestUCI: "e2e4", bestSAN: nil, comment: comment, evaluation: 20)
+    private func review(_ comment: String, detail: String? = nil, loss: Double = 1.23) -> MoveReview {
+        MoveReview(quality: .good, loss: loss, bestUCI: "e2e4", bestSAN: nil, comment: comment, detail: detail, evaluation: 20)
     }
 
     func testPayloadRoundTrip() throws {
@@ -103,6 +103,24 @@ final class SyncCoreTests: XCTestCase {
         let payload = SyncPayload(game: g, ledger: ledger)
         XCTAssertEqual(try SyncPayload(data: payload.encoded()), payload)
         XCTAssertEqual(SyncGame(try XCTUnwrap(g.match)), g)
+    }
+
+    func testDetailTravelsAndOldPayloadsStillRead() throws {
+        var g = game(["e2e4", "e7e5"], trail: ["pA", "rB"])
+        g.reviews = [0: review("Kısa.", detail: "Uzun uzun “anlatım”.", loss: 1.2)]
+        let payload = SyncPayload(game: g, ledger: SyncLedger())
+        let data = try payload.encoded()
+        XCTAssertEqual(try SyncPayload(data: data), payload)
+        XCTAssertEqual(SyncGame(try XCTUnwrap(g.match)), g)
+        // Ayrıntı yorum dizisinin sonuna eklenir; onu yazmayan sürümün yükü de okunur.
+        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        let suffix = #","Uzun uzun “anlatım”."]"#
+        XCTAssertTrue(text.contains(suffix), text)
+        let old = try SyncPayload(data: Data(text.replacingOccurrences(of: suffix, with: "]").utf8))
+        XCTAssertEqual(old.game.reviews, [0: review("Kısa.", loss: 1.2)])
+        // Ayrıntısı olan yorum, aynı hamlenin ayrıntısız halinin önüne geçer; sıra fark etmez.
+        XCTAssertEqual(old.game.absorbingReviews(of: g).reviews, g.reviews)
+        XCTAssertEqual(g.absorbingReviews(of: old.game).reviews, g.reviews)
     }
 
     func testUnreadablePayloads() {
@@ -137,6 +155,28 @@ final class SyncCoreTests: XCTestCase {
         let refilled = SyncPayload(game: fitted.game.absorbingReviews(of: g), ledger: ledger)
         XCTAssertEqual(refilled.fitted(), fitted)
         XCTAssertNil(payload.fitted(to: 2_000))
+    }
+
+    func testDetailIsTrimmedBeforeComments() throws {
+        var g = game([], trail: ["p1"])
+        g.moves = (0..<400).map { ["g1f3", "g8f6", "f3g1", "f6g8"][$0 % 4] }
+        let long = String(repeating: "Ayrıntılı bir koç açıklaması. ", count: 6)
+        for i in stride(from: 0, to: 400, by: 2) { g.reviews[i] = review("Kısa bir koç açıklaması.", detail: long) }
+        let payload = SyncPayload(game: g, ledger: SyncLedger())
+        let size = try payload.encoded().count
+        // Ayrıntıların yarısı kadar yer açmak gerekince yalnız en eski ayrıntılar düşer; kısa yorumlar yerinde kalır.
+        let limit = size - 100 * long.utf8.count
+        let fitted = try XCTUnwrap(payload.fitted(to: limit))
+        XCTAssertLessThanOrEqual(try fitted.encoded().count, limit)
+        XCTAssertEqual(fitted.game.reviews.count, 200)
+        XCTAssertTrue(fitted.game.reviews.values.allSatisfy { $0.comment == "Kısa bir koç açıklaması." })
+        let kept = fitted.game.reviews.filter { $0.value.detail != nil }.keys.sorted()
+        XCTAssertFalse(kept.isEmpty)
+        XCTAssertLessThan(kept.count, 200)
+        XCTAssertEqual(kept, Array(stride(from: 400 - 2 * kept.count, to: 400, by: 2)))
+        // Kısaltılmışı alan taraf, uzunu bilen tarafla sonsuz atışmaya girmez.
+        let refilled = SyncPayload(game: fitted.game.absorbingReviews(of: g), ledger: SyncLedger())
+        XCTAssertEqual(refilled.fitted(to: limit), fitted)
     }
 
     // MARK: Karar

@@ -17,6 +17,8 @@ enum Gap {
     static let message: CGFloat = 38
     static let captured: CGFloat = 18
     static let coach: CGFloat = 34
+    /// Ayrıntılı koç yorumu dört satır tutar.
+    static let coachDetailed: CGFloat = 64
     static let strip: CGFloat = 26
     static let scrubber: CGFloat = 28
     static let actions: CGFloat = 32
@@ -26,9 +28,15 @@ enum Gap {
     static func contentWidth(_ settings: AppSettings) -> CGFloat {
         CGFloat(settings.boardSize) + (settings.showEvalBar ? evalBar + Gap.s : 0)
     }
+    static func coachHeight(_ settings: AppSettings) -> CGFloat {
+        settings.coachOn && settings.coachDetailOn ? coachDetailed : coach
+    }
+    /// Tahta dışındaki satırların toplamı.
+    static func rowsHeight(_ settings: AppSettings) -> CGFloat {
+        header + message + captured * 2 + coachHeight(settings) + strip + scrubber + actions + Gap.s * 8
+    }
     static func contentHeight(_ settings: AppSettings) -> CGFloat {
-        let rows = header + message + captured * 2 + coach + strip + scrubber + actions
-        return CGFloat(settings.boardSize) + rows + Gap.s * 8
+        CGFloat(settings.boardSize) + rowsHeight(settings)
     }
 }
 

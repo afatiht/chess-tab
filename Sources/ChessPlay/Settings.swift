@@ -14,6 +14,8 @@ import Observation
     public var showCoordinates: Bool { didSet { defaults.set(showCoordinates, forKey: "showCoordinates") } }
     /// Hamle kalitesi rozetleri ve koç yorumları
     public var coachOn: Bool { didSet { defaults.set(coachOn, forKey: "coachOn") } }
+    /// Koç yorumlarının notasyon bilmeyenler için ayrıntılı hali
+    public var coachDetailOn: Bool { didSet { defaults.set(coachDetailOn, forKey: "coachDetailOn") } }
     /// Rakip konuşma balonları
     public var chatterOn: Bool { didSet { defaults.set(chatterOn, forKey: "chatterOn") } }
     /// Menü çubuğunda son hamleyi yaz
@@ -32,6 +34,7 @@ import Observation
         soundOn = b("soundOn", true); volume = n("volume", 0.6)
         showEvalBar = b("showEvalBar", true); showLegalMoves = b("showLegalMoves", true)
         showCoordinates = b("showCoordinates", true); coachOn = b("coachOn", true)
+        coachDetailOn = b("coachDetailOn", false)
         chatterOn = b("chatterOn", true); showMoveInMenuBar = b("showMoveInMenuBar", true)
         hotkeyOn = b("hotkeyOn", true); boardSize = n("boardSize", 400)
     }
