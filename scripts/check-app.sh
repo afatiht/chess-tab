@@ -28,7 +28,15 @@ for _ in $(seq "$SECONDS_ALIVE"); do
     if pid="$(running)"; then started=true; elif [ "${started:-false}" = true ]; then break; fi
 done
 if ! pid="$(running)"; then
-    cat "$HOME/Library/Logs/DiagnosticReports/$NAME"* 2>/dev/null | head -150 || true
+    # Swift'in son sözü yalnız doğrudan çalıştırınca görünür; çökme raporu da birkaç saniye gecikir.
+    "$binary" & direct=$!
+    sleep 5
+    if kill "$direct" 2>/dev/null; then echo "Doğrudan çalıştırınca açık kaldı."; else wait "$direct" || echo "Çıkış kodu: $?"; fi
+    for _ in $(seq 20); do
+        if compgen -G "$HOME/Library/Logs/DiagnosticReports/$NAME*" >/dev/null; then break; fi
+        sleep 1
+    done
+    cat "$HOME/Library/Logs/DiagnosticReports/$NAME"* 2>/dev/null | cut -c1-400 | head -260 || true
     fail "Uygulama açıldıktan sonra kapandı."
 fi
 kill $pid
