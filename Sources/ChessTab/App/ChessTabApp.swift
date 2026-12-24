@@ -11,6 +11,7 @@ import AppKit
             exit(Snapshot.run(directory: URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)))
         }
 
+        if arguments.contains("--contrast-check") { exit(Contrast.run()) }
         if arguments.contains("--sync-selftest") { exit(SyncSelfTest.run()) }
         if arguments.contains("--duel-selftest") { exit(DuelSelfTest.run()) }
 
@@ -21,6 +22,17 @@ import AppKit
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+/// Oyunun, masaların ve senkron anahtarının durduğu klasör.
+enum DataFolder {
+    /// nil: olağan klasör. `swift run` ile çalışan kopya, kurulu uygulamanın kayıtlarına karışmasın diye ayrı klasör kullanır.
+    static var current: URL? {
+        guard Bundle.main.bundleIdentifier == nil else { return nil }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+        return base.appendingPathComponent("ChessTab-gelistirme", isDirectory: true)
     }
 }
 

@@ -39,7 +39,7 @@ import SwiftUI
     private static func renderAll(to directory: URL, scratch: URL, defaults: UserDefaults) throws {
         let settings = AppSettings(defaults: defaults)
         settings.soundOn = false
-        settings.boardSize = 400
+        settings.preferredBoardSize = 400
         let state = PanelState(defaults: defaults)
 
         func makeStore(_ name: String) throws -> GameStore {
@@ -101,7 +101,7 @@ import SwiftUI
 
         try renderDuels(to: directory, scratch: scratch, settings: settings, state: state, store: white)
 
-        settings.boardSize = 320
+        settings.preferredBoardSize = 320
         let black = try makeStore("siyah")
         play(black, as: .black, moves: ["e7e5", "b8c6", "g8f6", "f8e7", "e8g8", "d7d6", "c8e6", "h7h6"], count: 4)
         try shoot("siyah-320", black)
@@ -177,7 +177,7 @@ import SwiftUI
         b.resign()
         exchange()
         try shoot("rakip-sonuc", .duel(id))
-        settings.boardSize = 320
+        settings.preferredBoardSize = 320
         settings.themeID = BoardTheme.all.first { $0.isDark }?.id ?? settings.themeID
         try shoot("rakip-320", .duel(id))
         try shoot("rakip-320-masalar", .tables)

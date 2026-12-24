@@ -10,6 +10,12 @@ import ServiceManagement
     var requestedScreen: Screen?
     /// Oturum açılışı ayarı uygulanamadıysa kullanıcıya gösterilecek açıklama
     private(set) var launchAtLoginMessage: String?
+    /// Güncelleme ve senkron şeritlerinin kapladığı yükseklik; RootView ölçer, PanelController tahtayı ona göre sığdırır.
+    var bannerHeight: CGFloat = 0
+    /// Ayarlarda yeni kısayol bekleniyor; eskisi bu sırada paneli kapatmasın.
+    var isRecordingShortcut = false
+    /// Kısayol kaydedilemediyse kullanıcıya gösterilecek açıklama
+    var shortcutMessage: String?
 
     /// GitHub üzerinden güncelleme; görünümler `panel.updater` ile okur.
     @ObservationIgnored let updater: Updater

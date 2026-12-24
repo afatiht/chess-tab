@@ -25,6 +25,8 @@ import ChessPlay
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             button.imageHugsTitle = true
+            button.alignment = .left
+            button.imagePosition = .imageOnly
         }
         loops = [
             ObservationLoop { [weak self] in self?.update(store: store, settings: settings, duels: duels) },
@@ -83,9 +85,21 @@ import ChessPlay
             title = turkishSAN(last)
         }
         // Gerçek rakipten gelen haber her zaman görünür; panel o masayı gösterince silinir.
-        if let headline { title = headline.count > 30 ? String(headline.prefix(29)) + "…" : headline }
-        if button.title != title { button.title = title }
-        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        // Çentikli Mac'te uzun başlık simgeyi gizletebilir; tamamı ipucunda ve VoiceOver'da.
+        if let headline { title = headline.count > 18 ? headline.prefix(17).trimmingCharacters(in: .whitespaces) + "…" : headline }
+        if button.title != title {
+            button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+            if headline == nil, !title.isEmpty {
+                // Genişlik hamleden hamleye oynarsa komşu simgeler kayar; en geniş olağan hamle kadar yer ayrılır.
+                button.title = "Axe7+"
+                let usual = button.intrinsicContentSize.width
+                button.title = title
+                item.length = (max(usual, button.intrinsicContentSize.width) + 4).rounded(.up)
+            } else {
+                button.title = title
+                item.length = NSStatusItem.variableLength
+            }
+        }
 
         let status: String
         if let headline {
@@ -97,7 +111,7 @@ import ChessPlay
         case .playerTurn: status = "Sıra sende"
         case .resting: status = store.result == nil ? "Satranç" : "Oyun bitti"
         } }
-        button.toolTip = settings.hotkeyOn ? "ChessTab: \(status) (⌥⌘S)" : "ChessTab: \(status)"
+        button.toolTip = settings.hotkeyOn ? "ChessTab: \(status) (\(settings.hotkey.label))" : "ChessTab: \(status)"
         button.setAccessibilityLabel(title.isEmpty || headline != nil ? "ChessTab, \(status)" : "ChessTab, \(status), son hamle \(title)")
     }
 
