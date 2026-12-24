@@ -54,7 +54,7 @@ struct OpponentMind {
             mateVision: 0.97, bookPlies: 6, taste: OpponentTaste(checks: 8, trades: -15, threats: 45, gambits: 2)),
         "tiyatrocu": OpponentMind(
             depth: 4, nodes: 90_000, time: 0.7, candidates: 256, temperature: 25, oversight: 0.1,
-            mateVision: 1, bookPlies: 10, taste: OpponentTaste(checks: 18, trades: -25, threats: 12, kingHunt: 35, gambits: 12)),
+            mateVision: 1, bookPlies: 10, taste: OpponentTaste(checks: 18, trades: -25, threats: 12, kingHunt: 35, gambits: 40)),
         "saatci": OpponentMind(
             depth: 5, nodes: 150_000, time: 0.9, candidates: 256, temperature: 23, oversight: 0.08,
             mateVision: 1, bookPlies: 12, taste: OpponentTaste(solidity: 26, squeeze: 6, gambits: 0.15)),
@@ -62,7 +62,7 @@ struct OpponentMind {
             depth: 6, nodes: 200_000, time: 1.1, candidates: 256, temperature: 16, oversight: 0.042,
             mateVision: 1, bookPlies: 16, taste: OpponentTaste(trades: 10, solidity: 6, endgame: 24, gambits: 0.3)),
         "gokbilimci": OpponentMind(
-            depth: 64, nodes: 500_000, time: 1.3, candidates: 3, temperature: 3, oversight: 0,
+            depth: 7, nodes: 200_000, time: 1.3, candidates: 256, temperature: 9, oversight: 0.016,
             mateVision: 1, bookPlies: 24, taste: OpponentTaste(kingHunt: 3, squeeze: 14)),
     ]
 
@@ -140,11 +140,8 @@ struct OpponentMind {
         guard game.moves.count < bookPlies, game.startFEN == Position.startFEN else { return nil }
         let choices = OpeningBook.moves(for: game.position).filter { $0.weight > 0 && game.position.isLegal($0.move) }
         let weights = choices.map { choice -> Double in
-            guard taste.gambits != 1 else { return Double(choice.weight) }
-            var next = game
-            next.play(choice.move)
-            let name = OpeningBook.name(for: next) ?? ""
-            return Double(choice.weight) * (name.contains("Gambit") || name.contains("Ata") ? taste.gambits : 1)
+            let sharpness = taste.gambits == 1 ? 0 : OpeningBook.sharpness(of: choice.move, in: game.position)
+            return Double(choice.weight) * (1 + sharpness * (taste.gambits - 1))
         }
         var ticket = random.unit() * weights.reduce(0, +)
         for (choice, weight) in zip(choices, weights) {

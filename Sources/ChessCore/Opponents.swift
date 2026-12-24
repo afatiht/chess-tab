@@ -3,6 +3,13 @@ public enum OpponentEvent: String, CaseIterable, Sendable {
     case winning, losing, undo, hint, win, loss, draw, idle, castle, promotion, drawAccepted, drawDeclined
 }
 
+/// Repliğin söylendiği an: oynanan yarım hamle ve oyuncunun son hatasının taş kaybettirip kaybettirmediği.
+public struct LineContext: Sendable, Hashable {
+    public var plies: Int
+    public var isMaterialLost: Bool
+    public init(plies: Int, isMaterialLost: Bool = false) { self.plies = plies; self.isMaterialLost = isMaterialLost }
+}
+
 /// Kıraathanenin müdavimlerinden bir rakip.
 public struct Opponent: Identifiable, Sendable, Hashable {
     public let id: String
@@ -57,9 +64,15 @@ public struct Opponent: Identifiable, Sendable, Hashable {
     }
 
     /// Olaya uygun kısa Türkçe replik; karakter susmayı seçebilir (nil).
-    public func line(for event: OpponentEvent, seed: UInt64) -> String? {
+    /// `context` verilirse duruma uymayan replikler elenir; `recent`teki replikler başka seçenek varken yinelenmez.
+    public func line(for event: OpponentEvent, seed: UInt64, context: LineContext? = nil, avoiding recent: [String] = []) -> String? {
         let voice = OpponentVoice.with(id: id)
-        guard let lines = voice.lines[event], !lines.isEmpty else { return nil }
+        let fitting = (voice.lines[event] ?? []).filter { line in
+            context.map { OpponentVoice.needs[line]?.isMet(by: $0) ?? true } ?? true
+        }
+        let fresh = fitting.filter { !recent.contains($0) }
+        let lines = fresh.isEmpty ? fitting : fresh
+        guard !lines.isEmpty else { return nil }
         var random = SeededRandom(seed: seed)
         if random.unit() < voice.silence(on: event) { return nil }
         return lines[random.index(lines.count)]

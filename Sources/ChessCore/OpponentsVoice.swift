@@ -19,6 +19,36 @@ struct OpponentVoice {
         return min(base * reserve, 0.85)
     }
 
+    /// Bir repliğin yerinde durması için gereken durum
+    enum Need {
+        case longGame, earlyGame, lostMaterial
+
+        func isMet(by context: LineContext) -> Bool {
+            switch self {
+            case .longGame: return context.plies >= 60
+            case .earlyGame: return context.plies < 60
+            case .lostMaterial: return context.isMaterialLost
+            }
+        }
+    }
+
+    static let needs: [String: Need] = [
+        "Güzel çırpındın ama ağ sağlamdı.": .longGame,
+        "Vakit doldu evladım. Güzel dayandın.": .longGame,
+        "Sonu iyi çalışmamışsın. Yarın tekrar ederiz.": .longGame,
+        "İyi direndin. Kanaat notun yüksek.": .longGame,
+        "Ödevin: oyun sonları. Severek çöz.": .longGame,
+        "Çok az kişi bu kadar uzun kalır masada.": .longGame,
+        "Erken evladım. Saat daha çalışıyor.": .earlyGame,
+        "Daha yolun yarısındayız, inmek yok.": .earlyGame,
+        "Olmaz, daha yeni numaramı yapmadım!": .earlyGame,
+        "Olmaz, şamandıra yeni oynamaya başladı.": .earlyGame,
+        "Bir dakika, bu bana mı? Bedava mı yani?": .lostMaterial,
+        "Akıntıya bir taş bıraktın, farkında mısın?": .lostMaterial,
+        "Şamandıra battı. Galiba bir şey tuttum.": .lostMaterial,
+        "O yem benim değildi ama yakışmış.": .lostMaterial,
+    ]
+
     static let all: [String: OpponentVoice] = [
         "cirak": efe, "taksici": riza, "balikci": sevim, "tiyatrocu": cem,
         "saatci": halim, "ogretmen": muzeyyen, "gokbilimci": leyla,

@@ -33,6 +33,24 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(g.result, .draw(.repetition))
         XCTAssertEqual(Game(startFEN: g.startFEN, uciMoves: g.moves.map(\.uci)), g)
     }
+    /// Açmazdaki piyonun yapamayacağı geçerken alma konumu farklı kılmaz.
+    func testRepetitionIgnoresIllegalEnPassant() {
+        let moves = "e2e4 h4g5 a4a3 g5h4 a3a4 h4g5 a4a3 g5h4 a3a4".split(separator: " ").map(String.init)
+        let g = Game(startFEN: "8/8/8/8/KR3p1k/8/4P3/8 w - - 0 1", uciMoves: moves)!
+        XCTAssertNil(g.positions[1].enPassant)
+        XCTAssertEqual(g.result, .draw(.repetition))
+        XCTAssertNil(Position(fen: "8/8/8/8/KR2Pp1k/8/8/8 b - e3 0 1")!.enPassant)
+        XCTAssertEqual(Position(fen: "4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1")!.enPassant, Square("e3"))
+    }
+
+    func testAbsurdCountersDoNotOverflow() {
+        let p = Position(fen: "4k3/8/8/8/8/8/4P3/4K3 b - - \(Int.max) \(Int.max)")!
+        let next = p.applying(p.legalMoves()[0])
+        XCTAssertGreaterThan(next.fullmoveNumber, 0)
+        XCTAssertGreaterThan(next.halfmoveClock, 0)
+        XCTAssertNotNil(Position(fen: next.fen))
+    }
+
     func testDrawsAndDisambiguation() {
         XCTAssertEqual(Game(position: Position(fen: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")!).result, .draw(.stalemate))
         XCTAssertEqual(Game(position: Position(fen: "7k/8/6K1/8/8/8/8/6B1 b - - 0 1")!).result, .draw(.insufficientMaterial))

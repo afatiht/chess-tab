@@ -4,7 +4,8 @@ import XCTest
 final class CoachTests: XCTestCase {
     private static let engine = ChessEngine(hashMB: 16)
 
-    private func game(_ fen: String, _ sans: String...) -> Game {
+    private func game(_ fen: String, _ sans: String...) -> Game { game(fen, sans) }
+    private func game(_ fen: String, _ sans: [String]) -> Game {
         var game = Game(position: Position(fen: fen)!)
         for san in sans {
             guard let move = game.position.move(parsing: san), game.play(move) else {
@@ -48,11 +49,16 @@ final class CoachTests: XCTestCase {
     }
 
     func testAccuracy() {
-        XCTAssertEqual(Coach.accuracy(losses: []), 100)
-        XCTAssertEqual(Coach.accuracy(losses: [0, 0, 0]), 100, accuracy: 0.001)
-        XCTAssertEqual(Coach.accuracy(losses: [100]), 0, accuracy: 0.001)
-        XCTAssertGreaterThan(Coach.accuracy(losses: [0, 5]), Coach.accuracy(losses: [0, 30]))
-        XCTAssertTrue((0...100).contains(Coach.accuracy(losses: [-4, 250])))
+        func accuracy(_ losses: [Double], chance: Double = 0.5) -> Double { Coach.accuracy(of: losses.map { ($0, chance) }) }
+        XCTAssertEqual(accuracy([]), 100)
+        XCTAssertEqual(accuracy([0, 0, 0]), 100, accuracy: 0.001)
+        XCTAssertEqual(accuracy([100]), 0, accuracy: 0.001)
+        XCTAssertGreaterThan(accuracy([0, 5]), accuracy([0, 30]))
+        XCTAssertTrue((0...100).contains(accuracy([-4, 250], chance: 1.4)))
+        // Tek ağır hata iyi hamlelerin arasında kaybolmaz.
+        XCTAssertLessThan(accuracy([0, 0, 0, 0, 0, 0, 0, 0, 0, 60]), 80)
+        // Kararı verilmiş konumdaki hata, dengedekinden az tartılır.
+        XCTAssertGreaterThan(Coach.accuracy(of: [(0, 0.5), (0, 0.5), (20, 0.99)]), Coach.accuracy(of: [(0, 0.5), (0, 0.5), (20, 0.5)]))
     }
 
     func testTurkishSAN() {
@@ -193,6 +199,38 @@ final class CoachTests: XCTestCase {
         XCTAssertTrue(r.comment.hasPrefix("Ac7+ çatalına izin verdin: şahını ve kaleni birden vuruyor."), r.comment)
         XCTAssertTrue(try XCTUnwrap(r.detail).hasPrefix("Rakibe çatal fırsatı verdin; tek hamleyle şahını ve kaleni aynı anda tehdit ediyor: "
             + "d5’teki atı c7’ye oynayıp şah çekmek (Ac7+)."), r.detail ?? "")
+    }
+
+    /// Konum zaten kötüyken olasılık farkı küçüktür; taş kaybettiren hamle yine de övülmez.
+    func testLosingMaterialInABadPositionIsNotPraised() throws {
+        for (fen, san) in [("3rk2r/pB2bppp/6q1/4R3/8/8/PPPB1PPP/RN1Q2K1 b k - 0 18", "Rd5"),
+                           ("1rbqk2r/1p3p1n/3Pp1pR/p7/2PQ4/PPN1B3/5PP1/R3KB2 b Qk - 0 15", "Rg8")] {
+            let r = try review(game(fen, san), time: 0.4)
+            XCTAssertFalse([.good, .best, .brilliant].contains(r.quality), "\(san): \(r.quality) \(r.comment)")
+            XCTAssertFalse(r.comment.contains("güvene aldın") || r.comment.contains("direnci"), r.comment)
+        }
+    }
+
+    private func comment(_ fen: String, before: [String] = [], _ san: String) throws -> String {
+        let g = game(fen, before + [san])
+        let i = g.moves.count - 1
+        return Commentary(game: g, move: g.moves[i], before: g.positions[i], after: g.positions[i + 1], best: g.moves[i], bestScore: 150,
+                          playedScore: 150, reply: nil, quality: .best, loss: 0, ending: nil, sacrifice: nil).text
+    }
+
+    func testCaptureCommentsMatchTheBoard() throws {
+        // Fil verilip kale alındı: bedava değil, kârlı değişim.
+        let trade = try comment("6k1/3n1ppp/8/B7/8/8/r4PPP/3Q2K1 b - - 0 1", before: ["Rxa5"], "Qa1")
+        XCTAssertFalse(trade.contains("bedava"), trade)
+        let profitable = try comment("6k1/5ppp/8/B7/8/8/r2Q1PPP/6K1 b - - 0 1", before: ["Rxa5"], "Qxa5")
+        XCTAssertTrue(profitable.hasPrefix("Kârlı değişim: bir fil verip rakibin kalesini aldın."), profitable)
+        // Rakip c5'te bir kez daha alabilir.
+        let open = try comment("r1bqkb1r/pp1ppppp/2n2n2/2p5/2PN4/2N5/PP2PPPP/R1BQKB1R b KQkq - 0 4", before: ["Nxd4"], "Qxd4")
+        XCTAssertTrue(open.hasPrefix("Geri aldın; rakip aynı karede bir kez daha alabilir."), open)
+        // Kaleyi vezir koruyor ama açmazda.
+        let guarded = try comment("1r2kb1r/p4ppp/2Nqpn2/8/Q7/2N1P3/PP3PPP/R1BR2K1 w - - 9 16", "Nxb8+")
+        XCTAssertFalse(guarded.contains("korumuyordu") || guarded.contains("savunmasız"), guarded)
+        XCTAssertTrue(guarded.contains("geri alamıyor"), guarded)
     }
 
     func testBestCapture() throws {

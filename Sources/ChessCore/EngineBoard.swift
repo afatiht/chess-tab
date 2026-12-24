@@ -148,8 +148,8 @@ struct EngineBoard {
                 lift((1 - us) * 6, to ^ 8, &s)
             } else if abs(from - to) == 16 {
                 let ep = (from + to) >> 1
-                // Position ile aynı: yalnızca alabilecek piyon varsa
-                if t.pawn[us * 64 + ep] & pieces[(1 - us) * 6] != 0 {
+                // Position ile aynı: yalnızca yasal bir geçerken alma varsa
+                if canCaptureEnPassant(on: ep, by: 1 - us) {
                     s.enPassant = ep
                     s.key ^= t.enPassantKeys[ep & 7]
                 }
@@ -165,6 +165,17 @@ struct EngineBoard {
         }
         s.key ^= t.sideKey
         push(s)
+    }
+
+    /// İki kare süren piyon tahtadayken `them` onu yasal olarak geçerken alabilir mi?
+    private func canCaptureEnPassant(on ep: Int, by them: Int) -> Bool {
+        var takers = t.pawn[(1 - them) * 64 + ep] & pieces[them * 6]
+        let king = kingSquare(them), victim = bit(ep ^ 8)
+        while takers != 0 {
+            let after = (occupied ^ bit(popSquare(&takers)) ^ victim) | bit(ep)
+            if attackers(king, after) & colors[1 - them] & ~victim == 0 { return true }
+        }
+        return false
     }
 
     func unmake(_ m: EngineMove) {

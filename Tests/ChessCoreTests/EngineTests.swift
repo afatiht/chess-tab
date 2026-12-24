@@ -265,6 +265,22 @@ final class EngineTests: XCTestCase {
         wait(for: [done], timeout: 60)
     }
 
+    /// Taş üstünlüğü olan ama kazanılamayan sonlar
+    func testKnownDrawnEndgames() throws {
+        for fen in ["k7/8/1K6/P7/8/4B3/8/8 w - - 0 1", "8/8/8/8/p7/1k6/8/K2b4 b - - 0 1", "7k/8/6K1/7P/8/3B4/8/8 w - - 0 1"] {
+            XCTAssertLessThan(abs(ChessEngine.evaluate(Position(fen: fen)!)), 60, fen)
+        }
+        // Doğru renkteki fil ve köşeye varamamış şah kazanır.
+        XCTAssertGreaterThan(ChessEngine.evaluate(Position(fen: "k7/8/1K6/P7/8/3B4/8/8 w - - 0 1")!), 300)
+        XCTAssertGreaterThan(ChessEngine.evaluate(Position(fen: "8/8/1K6/P7/8/4B1k1/8/8 w - - 0 1")!), 300)
+        // Vezire karşı yedinci yataydaki kale piyonu tutar, at piyonu tutmaz.
+        XCTAssertLessThan(abs(ChessEngine.evaluate(Position(fen: "8/8/8/8/3QK3/8/p7/1k6 w - - 0 1")!)), 250)
+        XCTAssertGreaterThan(ChessEngine.evaluate(Position(fen: "8/8/8/8/3QK3/8/1p6/k7 w - - 0 1")!), 400)
+        let engine = ChessEngine(hashMB: 8)
+        let push = engine.search(Position(fen: "8/6k1/8/7p/6P1/4K3/4B3/8 w - - 0 1")!, limits: SearchLimits(maxDepth: 12, maxNodes: 2_000_000))
+        XCTAssertEqual(push.best?.move, Move(uci: "g4g5"), "gxh5 yanlış renkli fille berabere kalır")
+    }
+
     func testEvaluation() throws {
         XCTAssertEqual(ChessEngine.evaluate(.start), ChessEngine.evaluate(try position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1")))
         XCTAssertGreaterThan(ChessEngine.evaluate(try position("4k3/8/8/8/8/8/8/Q3K3 w - - 0 1")), 700)

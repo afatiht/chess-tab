@@ -64,6 +64,33 @@ final class OpponentTests: XCTestCase {
         }
     }
 
+    func testLinesFitTheMoment() {
+        let short = LineContext(plies: 12), long = LineContext(plies: 90), drop = LineContext(plies: 12, isMaterialLost: true)
+        for o in Opponent.all {
+            for event in OpponentEvent.allCases {
+                for context in [short, long, drop] {
+                    let spoken = Set((0..<200).compactMap { o.line(for: event, seed: $0, context: context) })
+                    XCTAssertFalse(spoken.isEmpty, "\(o.id) \(event) susup kaldı")
+                    for line in spoken { XCTAssertTrue(OpponentVoice.needs[line]?.isMet(by: context) ?? true, line) }
+                }
+                let all = OpponentVoice.with(id: o.id).lines[event] ?? []
+                guard all.count > 1 else { continue }
+                for seed in 0..<100 as Range<UInt64> { XCTAssertNotEqual(o.line(for: event, seed: seed, avoiding: [all[0]]), all[0]) }
+            }
+        }
+        // Tablodaki her replik gerçekten var.
+        let known = Set(Opponent.all.flatMap { OpponentVoice.with(id: $0.id).lines.values.flatMap { $0 } })
+        XCTAssertEqual(Set(OpponentVoice.needs.keys).subtracting(known), [])
+    }
+
+    func testGambitTasteLooksAhead() throws {
+        var g = Game(); g.play(Move(uci: "e2e4")!); g.play(Move(uci: "c7c5")!)
+        XCTAssertGreaterThan(OpeningBook.sharpness(of: Move(uci: "d2d4")!, in: g.position), 0.9, "Smith-Morra yolu")
+        g = Game()
+        XCTAssertLessThan(OpeningBook.sharpness(of: Move(uci: "c2c4")!, in: Position(fen: "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2")!), 0.3,
+                          "Vezir Gambiti sakin bir açılıştır")
+    }
+
     func testMovesAreLegalAcrossSeeds() throws {
         let engine = ChessEngine(hashMB: 4)
         for o in Opponent.all {
