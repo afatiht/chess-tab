@@ -32,6 +32,7 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
         let theme = BoardTheme.with(id: settings.themeID)
         VStack(spacing: 0) {
             VStack(spacing: 0) {
+                StorageBanner(store: store)
                 UpdateBanner(updater: panel.updater)
                 if let sync = panel.sync { SyncConflictBanner(sync: sync) }
             }

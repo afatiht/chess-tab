@@ -29,11 +29,11 @@ Hepsi `internal`, tüm görünümler `@MainActor`. İmzaların güncel hali kayn
 **Tahta boyu.** `AppSettings.preferredBoardSize` kullanıcının seçimi, `boardSize` gösterilendir. `PanelController`, panelin ekranına sığan sınırı (`boardLimit`) açılışta, ekran değişince ve üstteki şeritler açılıp kapandıkça yeniden hesaplar; sınır kaydedilmez.
 
 ## Kalıcılık
-Her hamleden sonra `~/Library/Application Support/ChessTab/state.json` atomik yazılır; bozuksa `state.backup.json` denenir. Kayıt, konum değil **başlangıç FEN + UCI hamleler**dir; böylece geri alma, üç tekrar ve zaman makinesi yeniden açılışta da çalışır.
+Her hamleden sonra `~/Library/Application Support/ChessTab/state.json` atomik yazılır; bozuksa önce son kaydın eşi `state.backup.json`, sonra en az bir gün önceki hal `state.gunluk.json` denenir. Okunamayan dosya `state.bozuk-<an>.json`, daha yeni bir sürümün dosyası `state.surum<n>-<an>.json` adıyla saklanır (en yeni beşi). Yazılamayan kayıt panelde söylenir ve aralıklarla yeniden denenir. Kayıt, konum değil **başlangıç FEN + UCI hamleler**dir; böylece geri alma, üç tekrar ve zaman makinesi yeniden açılışta da çalışır.
 
 Paketlenmeden (`swift run`) çalışan kopyada tek kopya koruması yoktur; kurulu uygulamanın dosyalarına yazmasın diye `ChessTab-gelistirme` klasörünü kullanır.
 
-`state.json` ayrıca defteri (`ledger`), cihaz kimliğini ve maçın izini taşır. 1.0.0 kaydında bunlar yoktur; eldeki istatistik toplamı bu cihazın tabanı olur. `stats` alanı yalnız özettir, 1.0.0'ın da okuyabilmesi için yazılır.
+`state.json` ayrıca defteri (`ledger`), cihaz kimliğini ve maçın izini taşır. 1.0.0 kaydında bunlar yoktur; eldeki istatistik toplamı bu cihazın tabanı olur. `stats` alanı yalnız özettir, 1.0.0'ın da okuyabilmesi için yazılır. Cihaz kimliği ayrıca `cihaz.json` dosyasında durur: 1.0.0'a dönülüp yeniden güncellenirse eldeki toplam geçici sayılır ve ortak defterin üstüne eklenmez.
 
 ## Senkron
 Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başına tek şifreli yük ve artan bir `rev` tutar, `base` tutmayan yazmayı geri çevirir. Bütün karar istemcidedir.
@@ -45,10 +45,10 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 | `ChessPlay/SyncSession.swift` | Ağdan habersiz durum makinesi: gelen yük + yerel değişiklik → uygula, sor ya da gönder |
 | `ChessTab/Sync/` | `SyncCrypto`, `SyncSocket`, `SyncClient`, görünümler, `--sync-selftest` |
 
-- **İz.** Her hamle, cevap, geri alma ve yeni oyun `trail`e rastgele bir kimlik ekler (son 120). Bir maçın son kimliği ötekinin izindeyse öteki ondan türemiştir ve ileri sarılır. İz maçtan maça sürer. Kısaltılmış izlerde kayıttaki `syncBase` (son ortak kimlik) devreye girer.
+- **İz.** Her hamle, cevap, geri alma ve yeni oyun `trail`e rastgele bir kimlik ekler (son 120). Kimliğin ilk harfi türüdür (`EditKind`); yeni maç (`n`) ve yardım (`h`: ipucu, geri alma) işaretlerinden maçtaki yardım sayısı da bulunur. Bir maçın son kimliği ötekinin izindeyse öteki ondan türemiştir ve ileri sarılır. İz maçtan maça sürer. Kısaltılmış izlerde kayıttaki `syncBase` (son ortak kimlik) devreye girer.
 - **Ayrışma.** Ortak noktadan sonra bir tarafta yalnız bilgisayar cevabı varsa (`r…`) o taraf sessizce bırakılır; hiç oynanmamış ya da bitmiş farklı oyun, sürene yer verir. Gerisi `SyncConflict`tir ve kullanıcı seçer. Seçilene dek ortak maça yazılmaz, defter yine paylaşılır. Seçim iki izi de kapsar, diğer Mac'ler ileri sarar.
 - **Cevabı kim hesaplar.** Son değişikliği yapan cihaz (`writer`). Diğerleri düşünme gösterir; 12 saniyede cevap gelmezse devralır.
-- **Defter.** Her cihaz yalnız kendi bölümünü yazar; yüksek `version` ötekini kapsar, bu yüzden eski maçları toplamlara katlamak güvenlidir. Aynı maç iki yerde bittiyse bir kez sayılır. Senkron öncesi puanlar toplanmaz, maç sayısıyla tartılır; sonraki maçların puan değişimi toplanır. Kayıt başka Mac'e kopyalanmış ya da yedekten dönmüşse cihaz yeni kimlik alır.
+- **Defter.** Her cihaz yalnız kendi bölümünü yazar; yüksek `version` ötekini kapsar, bu yüzden eski maçları toplamlara katlamak güvenlidir. Aynı maç iki yerde bittiyse bir kez sayılır. Kurulu konumdan başlayan maç yazılmaz, birden çok yardım alınan maç puan kazandırmaz, açıkça kaybedilen maçı bırakmak yenilgidir. Senkron öncesi puanlar toplanmaz, maç sayısıyla tartılır; sonraki maçların puan değişimi toplanır. Kayıt başka Mac'e kopyalanmış ya da yedekten dönmüşse cihaz yeni kimlik alır.
 - **Boyut.** Yük 60 KB'yi aşarsa önce en eski koç yorumlarının ayrıntılı metni, sonra kısa metni düşer.
 - **Şifre.** 160 bitlik anahtardan HKDF-SHA256 ile oda kimliği (`oda`) ve AES-256-GCM anahtarı (`yük`) türetilir; oda kimliği doğrulanan ek veridir. Açılamayan ya da daha yeni sürümden gelen yükün üstüne asla yazılmaz.
 - **Anahtarın yeri.** Anahtar Zinciri yerine 0600 izinli `sync-key` dosyası: uygulama geliştirici kimliğiyle imzalı olmadığından Anahtar Zinciri her güncellemede izin sorardı. Dosyanın varlığı senkronun açık olduğu anlamına gelir.

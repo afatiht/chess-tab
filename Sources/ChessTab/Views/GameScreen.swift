@@ -107,7 +107,7 @@ import SwiftUI
     @ViewBuilder private var identity: some View {
         if case .puzzle(let puzzle) = store.mode {
             IdentityLabel(colors: ["D9A441", "8C4A1F"], symbol: "puzzlepiece.fill",
-                          name: DailyPuzzleInfo(stats: store.stats).puzzle.id == puzzle.id ? "Günün bulmacası" : "Bulmaca",
+                          name: DailyPuzzleInfo(store: store).puzzle.id == puzzle.id ? "Günün bulmacası" : "Bulmaca",
                           detail: puzzle.goal, rating: nil)
         } else {
             IdentityLabel(colors: store.opponent.colors, symbol: store.opponent.symbol,
@@ -157,7 +157,7 @@ import SwiftUI
             Button("Yeni oyun…") { navigate(.newGame) }
             Button("Gerçek rakip…") { navigate(.tables) }
             Button("Günün bulmacası") {
-                let puzzle = DailyPuzzleInfo(stats: store.stats).puzzle
+                let puzzle = DailyPuzzleInfo(store: store).puzzle
                 if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
             }
             Button("Defter") { navigate(.stats) }
@@ -260,7 +260,7 @@ import SwiftUI
         case .solving: return "En güçlü hamleyi bul."
         case .wrong: return "Bu değil. Bir daha dene."
         case .solved:
-            let streak = DailyPuzzleInfo(stats: store.stats).streak
+            let streak = DailyPuzzleInfo(store: store).streak
             return streak > 1 ? "Çözdün! \(streak) gündür aralıksız." : "Çözdün! Eline sağlık."
         }
     }

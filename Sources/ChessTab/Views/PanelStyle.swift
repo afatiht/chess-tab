@@ -69,20 +69,16 @@ enum PanelText {
     }
 }
 
-/// Günün bulmacasıyla ilgili gösterim bilgileri (yerel takvim günü).
-struct DailyPuzzleInfo {
+/// Günün bulmacasıyla ilgili gösterim bilgileri.
+@MainActor struct DailyPuzzleInfo {
     let puzzle: Puzzle
     let isSolved: Bool
     let streak: Int
 
-    init(stats: PlayerStats) {
-        let now = Date()
-        let seconds = now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now))
-        let today = Int((seconds / 86_400).rounded(.down))
-        puzzle = PuzzleLibrary.daily(day: today)
-        isSolved = stats.lastPuzzleDay == today
-        let alive = stats.lastPuzzleDay.map { $0 >= today - 1 } ?? false
-        streak = alive ? stats.puzzleStreak : 0
+    init(store: GameStore) {
+        puzzle = store.dailyPuzzle
+        isSolved = store.isDailySolved
+        streak = store.puzzleStreak
     }
 }
 

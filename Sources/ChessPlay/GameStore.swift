@@ -120,6 +120,12 @@ private final class CancelToken: @unchecked Sendable {
     public var dailyPuzzle: Puzzle { PuzzleLibrary.daily(day: today) }
     public var isDailySolved: Bool { solvedDays.contains { $0[0] <= today && today <= $0[1] } }
 
+    /// Bugün geçerli olan bulmaca serisi. `stats` gece yarısından sonra bir süre dünden kalabilir.
+    public var puzzleStreak: Int {
+        guard let run = solvedDays.last(where: { $0[0] <= today }), run[1] >= today - 1 else { return 0 }
+        return run[1] - run[0] + 1
+    }
+
     /// Biten maçın deftere neden işlenmediği ya da puanı neden değiştirmediği; olağan durumda nil
     public var resultNote: String? {
         guard !isPuzzle, !isDuel, let result else { return nil }

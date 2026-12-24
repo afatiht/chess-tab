@@ -18,7 +18,7 @@ Simgeye tıklayın, tahta açılsın; hamlenizi yapıp işinize dönün. Oyun b�
 - **Farklı güçte rakipler**: Taşları yeni öğrenen çıraktan kıraathanenin ustalarına kadar.
 - **Koç**: Hamlelerinizi değerlendirir, hataları kısaca açıklar, isterseniz ipucu verir. Ayarlardaki "Detaylı açıklama" açılırsa hamleleri notasyonla değil sözcüklerle anlatır: "d6" yerine "d5’teki piyonu d6’ya sürmek (d6)".
 - **Zaman makinesi**: Oyunda geriye gidip eski konumlara bakar, sonra canlı oyuna dönersiniz.
-- **Bulmacalar ve istatistikler**: Kısa taktik soruları, galibiyet serisi ve tahmini puan.
+- **Bulmacalar ve istatistikler**: Kısa taktik soruları, galibiyet serisi ve tahmini puan. Birden çok ipucu ya da geri alma kullanılan oyun puan kazandırmaz; panodan yüklenen konumla başlayan oyun deftere geçmez.
 - **Beş tema, iki taş takımı**: Ceviz, İznik, Gece Kahvesi, Mermer ve Ebru; Klasik ve Selçuklu taşlar.
 - **PGN ve FEN**: Oyunu kopyalayın, panodaki bir konumu yükleyin.
 - **Uygulama içinden güncelleme**: Yeni sürümler GitHub Releases üzerinden indirilir.
