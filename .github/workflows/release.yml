@@ -57,12 +57,13 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/notlar.md" <<'NOTLAR'
           ## Yenilikler
-          - **Gerçek rakiple oyna:** Yeni oyun ekranının başındaki **Gerçek rakiple oyna** kartından bir davet kodu oluşturup arkadaşına gönder. Kodu girince masanız kurulur; rövanşlar ve skor aynı masada sürer. Hamleler uçtan uca şifrelenir.
-          - **Rakip bul:** O an rakip arayan, tanımadığın biriyle eşleş.
-          - **Takma ad:** Kıraathane sana rastgele bir ad verir; beğenmezsen yenisini iste ya da kendin yaz.
-          - **DMG penceresi düzeltildi:** Kurulum yönergelerini gösteren arka plan artık görünüyor.
+          - **Detaylı açıklama:** **Ayarlar > Oyun > Detaylı açıklama** açıkken koç, hamleleri notasyonla değil sözcüklerle anlatır. Örneğin “Daha iyisi: d6.” yerine “Daha iyisi: d5’teki piyonu d6’ya sürmek (d6).” yazar; rakibin yanıtını da aynı dille söyler.
+          - **Terimler açıklanır:** Çatal, açmaz, rok ve geçer piyon gibi sözlerin ne anlama geldiği cümlenin içinde anlatılır; hatalarda kaybın büyüklüğü de söylenir.
+          - **İpucu da sözcüklerle:** Anahtar açıkken ipucu “Af3” yerine “g1’deki atı f3’e oynamak (Af3)” diye yazılır.
 
-          1.1.0 ile gelen bilgisayarlar arası canlı senkron: Bir Mac’te **Ayarlar > Bilgisayarlar arası senkron > Anahtar oluştur** de, diğerinde **Anahtarım var** ile aynı anahtarı gir. Anahtarı kimseyle paylaşma.
+          Detaylı açıklama yalnız bu sürümden sonra değerlendirilen hamlelerde görünür; önceki hamleler kısa yorumla kalır. Anahtar varsayılan olarak kapalıdır.
+
+          1.2.0 ile gelen gerçek rakiple oyun: Yeni oyun ekranının başındaki **Gerçek rakiple oyna** kartından davet kodu oluşturup arkadaşına gönder ya da **Rakip bul** ile o an rakip arayan biriyle eşleş.
 
           ## Kurulum
           1. `ChessTab.dmg` dosyasını indirip aç, ChessTab’ı **Uygulamalar** klasörüne sürükle. (`ChessTab.zip` uygulama içi güncelleme içindir.)
