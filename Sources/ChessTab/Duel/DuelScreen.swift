@@ -251,7 +251,7 @@ import SwiftUI
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: PanelMetrics.captured)
         ScoreLine(session: session, nick: hub.nick)
-            .frame(height: PanelMetrics.coach)
+            .frame(height: PanelMetrics.coachHeight(settings))
         VStack(spacing: Gap.xs) {
             MoveStrip(store: store, showsQuality: false)
                 .frame(height: PanelMetrics.strip)

@@ -59,6 +59,9 @@ import SwiftUI
             try shoot("oyun-\(theme.id)", white)
         }
         settings.themeID = "ceviz"
+        settings.coachDetailOn = true
+        try shoot("oyun-detayli", white)
+        settings.coachDetailOn = false
         try shoot("yeni-oyun", white, .newGame)
         try shoot("ayarlar", white, .settings)
         try shoot("istatistik", white, .stats)

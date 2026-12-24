@@ -1,6 +1,8 @@
-/// Değerlendirmeyi tek satırlık Türkçe koç cümlesine çevirir. Her cümle tahtadan ya da motorun devamından doğrulanır.
+/// Değerlendirmeyi Türkçe koç cümlesine çevirir: tek satırlık kısa hali ve notasyon bilmeyenler için ayrıntılı hali.
+/// Her cümle tahtadan ya da motorun devamından doğrulanır.
 struct Commentary {
     static let limit = 110
+    static let detailLimit = 200
 
     let game: Game
     let move: Move
@@ -15,6 +17,15 @@ struct Commentary {
     let loss: Double
     let ending: GameResult?
     let sacrifice: PieceKind?
+    /// Ayrıntılı anlatım: hamleler sözcüklerle, terimler açıklamasıyla.
+    var detailed = false
+
+    /// Aynı değerlendirmenin ayrıntılı anlatımı.
+    var explained: Commentary {
+        var copy = self
+        copy.detailed = true
+        return copy
+    }
 
     var text: String {
         if let ending { return drawComment(ending) }
@@ -46,14 +57,21 @@ struct Commentary {
 
     private var bestSAN: String { turkishSAN(before.san(best)) }
     private var replySAN: String { reply.map { turkishSAN(after.san($0)) } ?? "" }
+    /// Kısa anlatımda notasyon, ayrıntılıda sözcükler: "d6" / "d5’teki piyonu d6’ya sürmek (d6)"
+    private var bestText: String { detailed ? MoveWords.describe(best, in: before) : bestSAN }
+    private var replyText: String { reply.map { detailed ? MoveWords.describe($0, in: after) : turkishSAN(after.san($0)) } ?? "" }
+    /// Kısa ve ayrıntılı anlatımdan geçerli olanı.
+    private func say(_ short: String, _ long: @autoclosure () -> String) -> String { detailed ? long() : short }
     private var kind: PieceKind { before[move.from]!.kind }
     private var beforeChance: Double { Coach.winProbability(bestScore) }
     private var chance: Double { Coach.winProbability(playedScore) }
 
+    private var limit: Int { detailed ? Self.detailLimit : Self.limit }
+
     /// Sığdığı sürece cümle ekler.
     private func join(_ parts: String...) -> String {
         parts.dropFirst().reduce(parts[0]) { text, part in
-            part.isEmpty || text.count + part.count + 1 > Self.limit ? text : (text.isEmpty ? part : text + " " + part)
+            part.isEmpty || text.count + part.count + 1 > limit ? text : (text.isEmpty ? part : text + " " + part)
         }
     }
 
@@ -68,22 +86,30 @@ struct Commentary {
         case .draw(.fiftyMoves): start = "Elli hamle kuralıyla berabere bitti; oysa öndeydin."
         default: start = Coach.drawText(result)
         }
-        return join(start, "Daha iyisi: \(bestSAN).")
+        return join(start, "Daha iyisi: \(bestText).")
     }
 
     private var book: String {
+        let known = detailed ? "Ustaların oyunlarında çokça denenmiş, bilinen bir devam yolu." : ""
         if let name = OpeningBook.name(for: game) {
             let text = "Açılış kitabından bir hamle: \(name)."
-            if text.count <= Self.limit { return text }
+            if text.count <= limit { return join(text, known) }
         }
-        return "Açılış kitabından, iyi bilinen bir devam yolu."
+        return say("Açılış kitabından, iyi bilinen bir devam yolu.",
+                   "Açılış kitabından bir hamle: ustaların oyunlarında çokça denenmiş, bilinen bir devam yolu.")
     }
 
     private var brilliant: String {
         let piece = Self.capital(Self.plain(sacrifice ?? kind))
-        if let mate = matesIn { return "\(piece) fedası matı zorluyor: en geç \(mate) hamlede mat." }
-        if chance >= 0.6 { return "\(piece) fedası sağlam: rakip alsa da üstünlük sende kalıyor." }
-        return "\(piece) fedası sağlam: rakip alsa da konumun ayakta kalıyor."
+        let offer = "\(piece) fedası: taşını bilerek rakibe sunuyorsun"
+        if let mate = matesIn {
+            return say("\(piece) fedası matı zorluyor: en geç \(mate) hamlede mat.",
+                       "\(offer), çünkü rakip ne yaparsa yapsın \(mate == 1 ? "sıradaki hamlende" : "en geç \(mate) hamlede") mat ediyorsun.")
+        }
+        if chance >= 0.6 {
+            return say("\(piece) fedası sağlam: rakip alsa da üstünlük sende kalıyor.", "\(offer); rakip alsa da üstünlük sende kalıyor.")
+        }
+        return say("\(piece) fedası sağlam: rakip alsa da konumun ayakta kalıyor.", "\(offer); rakip alsa da konumun ayakta kalıyor.")
     }
 
     /// Bu hamleden sonra mat için kalan hamle sayısı.
@@ -98,40 +124,65 @@ struct Commentary {
     // MARK: İyi hamleler
 
     private var praise: String {
-        let better = quality == .good && loss >= 1.5 ? "Bir tık iyisi: \(bestSAN)." : ""
+        let better = quality == .good && loss >= 1.5 ? "Bir tık iyisi: \(bestText)." : ""
         if let mate = matesIn {
             if best != move, let shorter = ChessEngine.mateDistance(bestScore), shorter > 0, shorter <= mate {
-                return "Mat yolundasın, ama daha kısası vardı: \(bestSAN)."
+                return say("Mat yolundasın, ama daha kısası vardı: \(bestSAN).", "Mat yolundasın, ama daha kısa bir yol vardı: \(bestText).")
             }
-            return mate == 1 ? "Mat kapıda: rakip ne oynarsa oynasın sıradaki hamlen mat."
-                : "Mat yolundasın: en geç \(mate) hamlede zorunlu mat var."
+            if mate == 1 { return "Mat kapıda: rakip ne oynarsa oynasın sıradaki hamlen mat." }
+            return say("Mat yolundasın: en geç \(mate) hamlede zorunlu mat var.",
+                       "Mat yolundasın: doğru oynarsan rakip ne yaparsa yapsın en geç \(mate) hamlede mat ediyorsun.")
         }
         if let mate = matedIn {
-            return mate == 1 ? "Konum artık kurtarılamıyor: rakip tek hamlede mat ediyor."
-                : "Konum çok zor: rakibin en geç \(mate) hamlede matı var."
+            if mate == 1 {
+                return say("Konum artık kurtarılamıyor: rakip tek hamlede mat ediyor.",
+                           "Konum artık kurtarılamıyor: ne oynarsan oyna rakip bir sonraki hamlesinde mat ediyor.")
+            }
+            return say("Konum çok zor: rakibin en geç \(mate) hamlede matı var.",
+                       "Konum çok zor: rakip doğru oynarsa en geç \(mate) hamlede mat ediyor.")
         }
+        // Ayrıntılı anlatımda hamlenin getirdiğinin ardından genel durum da söylenir.
+        if detailed, let achievement { return join(achievement, better, outlook) }
         return join(achievement ?? standing, better)
+    }
+
+    private var outlook: String {
+        if chance >= 0.9 { return "Kazanmaya çok yakınsın." }
+        if chance >= 0.62 { return "Üstünlük sende." }
+        return chance > 0.38 ? "Konum dengede." : "Konumun yine de zor."
     }
 
     private var achievement: String? {
         if let text = captureAchievement { return text }
         if let promoted = move.promotion, Tactics.exchange(on: move.to, in: after) == 0 {
-            return "Piyonun son yataya ulaştı ve \(Self.plain(promoted)) oldu."
+            return say("Piyonun son yataya ulaştı ve \(Self.plain(promoted)) oldu.",
+                       "Piyonun tahtanın son sırasına ulaştı ve \(Self.plain(promoted)) oldu.")
         }
         if let fork = Tactics.fork(at: move.to, in: after) {
-            return "Güzel çatal: rakibin \(Self.pair(fork, Self.their)) aynı anda tehdit altında."
+            return say("Güzel çatal: rakibin \(Self.pair(fork, Self.their)) aynı anda tehdit altında.",
+                       "Güzel çatal: tek taşla rakibin \(Self.pair(fork, Self.theirObject)) aynı anda tehdit ediyorsun; ikisini birden kurtarması zor.")
         }
-        if before.isCastling(move) { return "Rok tamam: şahın merkezden uzaklaştı, kalen oyuna yaklaştı." }
+        if before.isCastling(move) {
+            return say("Rok tamam: şahın merkezden uzaklaştı, kalen oyuna yaklaştı.",
+                       "Rok yaptın: şahın köşeye çekilip güvene girdi, kalen de merkeze yaklaştı.")
+        }
         if kind != .king, kind != .pawn, let idle = Tactics.passing(before),
            Tactics.exchange(on: move.from, in: idle) >= 2, Tactics.exchange(on: move.to, in: after) == 0 {
-            return "Tehdit altındaki \(Self.yourObject(kind)) güvene aldın."
+            return say("Tehdit altındaki \(Self.yourObject(kind)) güvene aldın.",
+                       "\(Self.capital(Self.your(kind))) tehdit altındaydı; onu güvenli bir kareye çektin.")
         }
         if let pinned = Tactics.pin(by: move.to, in: after) {
-            return "Açmaz: \(pinned) karesindeki \(Self.plain(after[pinned]!.kind)) şahını korumak zorunda."
+            let piece = Self.plain(after[pinned]!.kind)
+            return say("Açmaz: \(pinned) karesindeki \(piece) şahını korumak zorunda.",
+                       "Açmaz: \(pinned) karesindeki \(piece) yerinden kolayca oynayamaz; çekilirse arkasındaki şah açıkta kalır.")
         }
-        if after.isCheck { return "Şah! Rakip önce buna yanıt vermek zorunda." }
+        if after.isCheck {
+            return say("Şah! Rakip önce buna yanıt vermek zorunda.",
+                       "Şah çektin: rakibin şahı tehdit altında, sıradaki hamlesinde onu kurtarmak zorunda.")
+        }
         if move.promotion == nil, let target = Tactics.threats(from: move.to, in: after).first {
-            return "\(Self.capital(Self.your(kind))) \(target) karesindeki \(Self.object(after[target]!.kind)) tehdit ediyor."
+            let threat = "\(Self.capital(Self.your(kind))) \(target) karesindeki \(Self.object(after[target]!.kind)) tehdit ediyor"
+            return say("\(threat).", "\(threat); rakibin buna bir çare bulması gerek.")
         }
         return plan
     }
@@ -141,15 +192,28 @@ struct Commentary {
         let gain = Tactics.gain(move, in: before)
         let free = !Tactics.canRecapture(after: move, in: before)
         if let lost = lostOnPreviousMove(at: move.to), gain - lost.value < 2 {
-            return "Geri aldın, bu karedeki değişim tamamlandı."
+            return say("Geri aldın, bu karedeki değişim tamamlandı.",
+                       "Rakibin az önce aldığı taşın karşılığını geri aldın; bu karedeki alışveriş tamamlandı.")
         }
-        if free, taken != .pawn { return "Rakibin savunmasız \(Self.object(taken, possessive: true)) bedavaya aldın." }
-        if free { return "Rakibin korumasız kalan bir piyonunu aldın." }
-        if gain >= 2 { return "Kârlı değişim: rakibin \(Self.object(taken, possessive: true)) aldın." }
-        if gain == 0, taken != .pawn { return "Dengeli bir değişim: iki taraf da eşit materyal veriyor." }
+        if free, taken != .pawn {
+            return say("Rakibin savunmasız \(Self.theirObject(taken)) bedavaya aldın.",
+                       "Rakibin \(Self.theirObject(taken)) hiçbir taş korumuyordu; karşılığında bir şey vermeden aldın.")
+        }
+        if free {
+            return say("Rakibin korumasız kalan bir piyonunu aldın.",
+                       "Rakibin bir piyonunu hiçbir taş korumuyordu; karşılığında bir şey vermeden aldın.")
+        }
+        if gain >= 2 {
+            return say("Kârlı değişim: rakibin \(Self.theirObject(taken)) aldın.",
+                       "Kârlı değişim: rakibin \(Self.theirObject(taken)) aldın; rakip geri alsa bile daha değerli taşı sen kazanıyorsun.")
+        }
+        if gain == 0, taken != .pawn {
+            return say("Dengeli bir değişim: iki taraf da eşit materyal veriyor.",
+                       "Dengeli bir değişim: aldığın taşla karşılığında verdiğin aynı değerde; bu alışverişten kimse kârlı çıkmıyor.")
+        }
         return nil
     }
-    private static func object(_ k: PieceKind, possessive: Bool) -> String {
+    private static func theirObject(_ k: PieceKind) -> String {
         ["piyonunu", "atını", "filini", "kalesini", "vezirini", "şahını"][k.rawValue]
     }
 
@@ -168,17 +232,24 @@ struct Commentary {
         case .knight, .bishop:
             let files = kind == .knight ? [1, 6] : [2, 5]
             if before.fullmoveNumber <= 15, move.from.rank == homeRank, files.contains(move.from.file) {
-                return "\(Self.capital(Self.your(kind))) oyuna katıldı, gelişimin ilerliyor."
+                return say("\(Self.capital(Self.your(kind))) oyuna katıldı, gelişimin ilerliyor.",
+                           "\(Self.capital(Self.your(kind))) başlangıç karesinden çıkıp oyuna katıldı. Açılışta taşları erken çıkarmak önemlidir.")
             }
         case .pawn:
             if before.fullmoveNumber <= 12, [3, 4].contains(move.to.file), [3, 4].contains(move.to.rank) {
-                return "Piyonun merkeze yerleşti ve sana alan açtı."
+                return say("Piyonun merkeze yerleşti ve sana alan açtı.",
+                           "Piyonun tahtanın merkezine yerleşti. Merkezi tutmak taşlarına hareket alanı kazandırır.")
             }
-            if isPassed(move.to, color) { return "Geçer piyonun terfiye bir adım daha yaklaştı." }
+            if isPassed(move.to, color) {
+                return say("Geçer piyonun terfiye bir adım daha yaklaştı.",
+                           "Önünde onu durduracak rakip piyon kalmayan piyonun, son sıraya varıp vezir olmaya bir adım daha yaklaştı.")
+            }
         case .rook:
             let pawns = (0..<8).contains { after[Square(file: move.to.file, rank: $0)]?.kind == .pawn }
             if !pawns, move.from.file != move.to.file {
-                return "Kalen açık \(String(move.to.name.prefix(1))) hattına yerleşti."
+                let file = String(move.to.name.prefix(1))
+                return say("Kalen açık \(file) hattına yerleşti.",
+                           "Kalen, üzerinde hiç piyon olmayan \(file) sütununa yerleşti; kaleler böyle açık sütunlarda en etkilidir.")
             }
         default: break
         }
@@ -193,23 +264,28 @@ struct Commentary {
     }
 
     private var standing: String {
-        let start = quality == .best ? "En güçlü devamı buldun" : "Makul bir hamle"
-        if chance >= 0.9 { return "\(start); kazanca yakınsın." }
-        if chance >= 0.62 { return "\(start); üstünlük sende." }
-        if chance > 0.38 { return "\(start); denge korunuyor." }
-        return quality == .best ? "Zor konumda en dirençli devamı buldun." : "Konumun zor, ama bu hamle direnci sürdürüyor."
+        let start = quality == .best ? say("En güçlü devamı buldun", "Bu konumdaki en güçlü hamleyi buldun")
+            : say("Makul bir hamle", "Sağlam bir hamle, konumunu bozmuyor")
+        if chance >= 0.9 { return say("\(start); kazanca yakınsın.", "\(start); kazanmaya çok yakınsın.") }
+        if chance >= 0.62 { return say("\(start); üstünlük sende.", "\(start); konumun rakibinkinden daha iyi.") }
+        if chance > 0.38 { return say("\(start); denge korunuyor.", "\(start); iki tarafın şansı da eşit.") }
+        return quality == .best ? say("Zor konumda en dirençli devamı buldun.", "Konumun zor, ama en çok direnen hamleyi buldun.")
+            : say("Konumun zor, ama bu hamle direnci sürdürüyor.", "Konumun zor, ama bu hamle direnmeni sağlıyor.")
     }
 
     // MARK: Hatalar
 
     private var criticism: String {
-        let better = "Daha iyisi: \(bestSAN)."
+        let better = "Daha iyisi: \(bestText)."
         if let mate = matedIn {
-            if mate == 1 { return join("Rakibe tek hamlede mat fırsatı verdin\(replySAN.isEmpty ? "" : ": \(replySAN)").", better) }
-            return join("Rakibe \(mate) hamlede mat fırsatı verdin\(replySAN.isEmpty ? "" : ": \(replySAN) ile başlıyor").", better)
+            let first = replySAN.isEmpty ? "" : say(mate == 1 ? ": \(replySAN)" : ": \(replySAN) ile başlıyor",
+                                                    mate == 1 ? ": \(replyText)" : "; ilk hamlesi: \(replyText)")
+            if mate == 1 { return join(say("Rakibe tek hamlede mat fırsatı verdin", "Bu hamle rakibe tek hamlede mat fırsatı verdi") + first + ".", better) }
+            return join(say("Rakibe \(mate) hamlede mat fırsatı verdin", "Bu hamle rakibe en geç \(mate) hamlede mat fırsatı verdi") + first + ".", better)
         }
         if let mate = ChessEngine.mateDistance(bestScore), mate > 0, matesIn == nil {
-            return mate == 1 ? "Tek hamlede mat kaçtı: \(bestSAN)." : "\(mate) hamlede mat kaçtı: \(bestSAN) ile başlıyordu."
+            if mate == 1 { return say("Tek hamlede mat kaçtı: \(bestSAN).", "Tek hamlede mat edebilirdin: \(bestText).") }
+            return say("\(mate) hamlede mat kaçtı: \(bestSAN) ile başlıyordu.", "\(mate) hamlede zorunlu bir mat vardı; ilk hamlesi: \(bestText).")
         }
         // Ağır hatayı tek piyonla açıklamak yanıltır; o durumda rakibin yanıtı gösterilir.
         let threat = danger.flatMap { quality == .blunder && $0.cost < 2 ? nil : $0 }
@@ -218,7 +294,7 @@ struct Commentary {
         }
         if let threat { return join(threat.text, better) }
         if let text = missedIdea { return text }
-        let answer = replySAN.isEmpty ? "" : "Rakibin en güçlü yanıtı: \(replySAN)."
+        let answer = replySAN.isEmpty ? "" : "Rakibin en güçlü yanıtı: \(replyText)."
         return join(swing, better, answer)
     }
 
@@ -230,23 +306,28 @@ struct Commentary {
             let cost = Tactics.gain(reply, in: after) - (taken?.value ?? 0)
             if cost >= 1 {
                 if reply.to == move.to, let taken {
-                    return (cost, "Değişim zararına: bir \(Self.plain(taken)) alıp \(Self.yourObject(lost)) veriyorsun.")
+                    return (cost, say("Değişim zararına: bir \(Self.plain(taken)) alıp \(Self.yourObject(lost)) veriyorsun.",
+                                      "Bu alış zararına: bir \(Self.plain(taken)) aldın, ama rakip geri alınca daha değerli olan \(Self.yourObject(lost)) kaybediyorsun."))
                 }
                 let square = reply.to
                 // Geçerken almada taş, varış karesinde durmaz.
                 let enPassant = after[square] == nil
                 if !enPassant, !Tactics.canRecapture(after: reply, in: after), !after.isAttacked(square, by: before.sideToMove) {
-                    return (cost, "\(Self.capital(Self.your(lost))) \(square) karesinde savunmasız kaldı.")
+                    return (cost, say("\(Self.capital(Self.your(lost))) \(square) karesinde savunmasız kaldı.",
+                                      "\(Self.capital(Self.your(lost))) \(square) karesinde korumasız kaldı; rakip onu karşılıksız alabiliyor: \(replyText)."))
                 }
-                return (cost, "Rakip \(replySAN) ile kârlı çıkıyor: \(Self.your(lost)) yeterince korunmuyor.")
+                return (cost, say("Rakip \(replySAN) ile kârlı çıkıyor: \(Self.your(lost)) yeterince korunmuyor.",
+                                  "\(Self.capital(Self.your(lost))) yeterince korunmuyor; rakip şu hamleyle kârlı çıkıyor: \(replyText)."))
             }
         }
         let next = after.applying(reply)
         if let promoted = reply.promotion, Tactics.exchange(on: reply.to, in: next) == 0 {
-            return (promoted.value - 1, "Rakibin piyonu \(replySAN) ile terfi ediyor.")
+            return (promoted.value - 1, say("Rakibin piyonu \(replySAN) ile terfi ediyor.",
+                                            "Rakibin piyonu son sıraya ulaşıp \(Self.plain(promoted)) oluyor: \(replyText)."))
         }
         if let fork = Tactics.fork(at: reply.to, in: next) {
-            return (2, "\(replySAN) çatalına izin verdin: \(Self.pair(fork, Self.yourObject)) birden vuruyor.")
+            return (2, say("\(replySAN) çatalına izin verdin: \(Self.pair(fork, Self.yourObject)) birden vuruyor.",
+                           "Rakibe çatal fırsatı verdin; tek hamleyle \(Self.pair(fork, Self.yourObject)) aynı anda tehdit ediyor: \(replyText)."))
         }
         return nil
     }
@@ -255,36 +336,58 @@ struct Commentary {
         guard best != move, let target = before.capturedPiece(by: best)?.kind else { return nil }
         let gain = Tactics.gain(best, in: before)
         guard gain >= 1 else { return nil }
-        if lostOnPreviousMove(at: best.to) != nil { return (gain, "Önce geri alman gerekiyordu: \(bestSAN).") }
-        if before[best.to] != nil, !Tactics.canRecapture(after: best, in: before) {
-            return (gain, "\(best.to) karesindeki \(Self.plain(target)) bedavaydı: \(bestSAN).")
+        if lostOnPreviousMove(at: best.to) != nil {
+            return (gain, say("Önce geri alman gerekiyordu: \(bestSAN).",
+                              "Rakip az önce bir taşını aldı; önce karşılığını alman gerekiyordu: \(bestText)."))
         }
-        return (gain, "Kârlı bir alış kaçtı: \(bestSAN) materyal kazandırıyordu.")
+        if before[best.to] != nil, !Tactics.canRecapture(after: best, in: before) {
+            return (gain, say("\(best.to) karesindeki \(Self.plain(target)) bedavaydı: \(bestSAN).",
+                              "\(best.to) karesindeki \(Self.plain(target)) korunmuyordu, karşılıksız alabilirdin: \(bestText)."))
+        }
+        return (gain, say("Kârlı bir alış kaçtı: \(bestSAN) materyal kazandırıyordu.", "Taş kazandıran bir alış kaçtı: \(bestText)."))
     }
 
     private var missedFork: String? {
         guard best != move, let fork = Tactics.fork(at: best.to, in: before.applying(best)) else { return nil }
-        return "Şu daha iyiydi: \(bestSAN), \(Self.pair(fork, Self.object)) birden vuran bir çatal kuruyordu."
+        return say("Şu daha iyiydi: \(bestSAN), \(Self.pair(fork, Self.object)) birden vuran bir çatal kuruyordu.",
+                   "Daha iyisi: \(bestText). Bu hamle \(Self.pair(fork, Self.object)) aynı anda tehdit eden bir çatal kuruyordu.")
     }
 
     private var missedIdea: String? {
         guard best != move else { return nil }
         let next = before.applying(best)
-        if best.promotion != nil, Tactics.exchange(on: best.to, in: next) == 0 { return "Terfi fırsatı kaçtı: \(bestSAN)." }
+        if best.promotion != nil, Tactics.exchange(on: best.to, in: next) == 0 { return "Terfi fırsatı kaçtı: \(bestText)." }
         if let missedFork { return missedFork }
         if let pinned = Tactics.pin(by: best.to, in: next) {
-            return "Şu daha iyiydi: \(bestSAN), \(pinned) karesindeki \(Self.object(next[pinned]!.kind)) açmaza alıyordu."
+            let piece = Self.object(next[pinned]!.kind)
+            return say("Şu daha iyiydi: \(bestSAN), \(pinned) karesindeki \(piece) açmaza alıyordu.",
+                       "Daha iyisi: \(bestText). Bu hamle \(pinned) karesindeki \(piece) açmaza alıyordu: o taş çekilirse arkasındaki şah açıkta kalırdı.")
         }
-        if before.isCastling(best) { return "Rok daha iyiydi: \(bestSAN) şahını merkezden uzaklaştırıyordu." }
+        if before.isCastling(best) {
+            return say("Rok daha iyiydi: \(bestSAN) şahını merkezden uzaklaştırıyordu.",
+                       "Daha iyisi: \(bestText). Rok şahını merkezden uzaklaştırıp güvene alırdı.")
+        }
         if best.promotion == nil, let target = Tactics.threats(from: best.to, in: next).first(where: { next[$0]!.kind != .king }) {
-            return "Şu daha iyiydi: \(bestSAN), \(target) karesindeki \(Self.object(next[target]!.kind)) tehdit ediyordu."
+            let piece = Self.object(next[target]!.kind)
+            return say("Şu daha iyiydi: \(bestSAN), \(target) karesindeki \(piece) tehdit ediyordu.",
+                       "Daha iyisi: \(bestText). Bu hamle \(target) karesindeki \(piece) tehdit ediyordu.")
         }
         return nil
     }
 
     private var swing: String {
-        if beforeChance >= 0.65, chance <= 0.55, chance >= 0.4 { return "Üstünlüğün eridi." }
-        if beforeChance >= 0.4, chance <= 0.3 { return "Rakip belirgin biçimde öne geçti." }
-        return ""
+        if beforeChance >= 0.65, chance <= 0.55, chance >= 0.4 {
+            return say("Üstünlüğün eridi.", "Bu hamleden önce öndeydin; şimdi konum dengelendi.")
+        }
+        if beforeChance >= 0.4, chance <= 0.3 {
+            return say("Rakip belirgin biçimde öne geçti.", "Bu hamleyle rakip belirgin biçimde öne geçti.")
+        }
+        // Ayrıntılı anlatımda kaybın büyüklüğü her zaman söylenir.
+        guard detailed else { return "" }
+        switch quality {
+        case .inaccuracy: return "Küçük bir kayıp: konumun biraz zayıfladı."
+        case .mistake: return "Bu hamleyle konumun belirgin biçimde zayıfladı."
+        default: return "Bu hamleyle konumun ciddi biçimde kötüleşti."
+        }
     }
 }

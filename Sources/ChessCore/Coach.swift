@@ -15,11 +15,18 @@ public struct MoveReview: Codable, Sendable, Hashable {
     public var bestSAN: String?
     /// Kısa, somut Türkçe açıklama
     public var comment: String
+    /// Aynı açıklamanın notasyon bilmeyenler için ayrıntılı hali; kısasından farkı yoksa nil
+    public var detail: String?
     /// Hamleden sonra BEYAZ gözünden santipiyon
     public var evaluation: Int
-    public init(quality: MoveQuality, loss: Double, bestUCI: String?, bestSAN: String?, comment: String, evaluation: Int) {
-        self.quality = quality; self.loss = loss; self.bestUCI = bestUCI; self.bestSAN = bestSAN; self.comment = comment; self.evaluation = evaluation
+    public init(quality: MoveQuality, loss: Double, bestUCI: String?, bestSAN: String?, comment: String, detail: String? = nil,
+                evaluation: Int) {
+        self.quality = quality; self.loss = loss; self.bestUCI = bestUCI; self.bestSAN = bestSAN
+        self.comment = comment; self.detail = detail; self.evaluation = evaluation
     }
+
+    /// Gösterilecek açıklama; ayrıntılısı yoksa (eski kayıt) kısası.
+    public func text(detailed: Bool) -> String { detailed ? detail ?? comment : comment }
 }
 
 /// İngilizce SAN'daki taş harflerini Türkçeye çevirir: "Nf3" → "Af3", "e8=Q#" → "e8=V#".
@@ -58,7 +65,9 @@ public enum Coach {
         if case .checkmate = ending {
             let san = game.sans[index]
             return MoveReview(quality: .best, loss: 0, bestUCI: move.uci, bestSAN: san,
-                              comment: "Mat! Oyunu bitiren hamleyi buldun.", evaluation: sign * ChessEngine.mateScore)
+                              comment: "Mat! Oyunu bitiren hamleyi buldun.",
+                              detail: "Mat! Rakibin şahı tehdit altında ve onu kurtaracak hamlesi yok; oyunu kazandın.",
+                              evaluation: sign * ChessEngine.mateScore)
         }
 
         let legal = before.legalMoves()
@@ -70,6 +79,7 @@ public enum Coach {
             }
             return MoveReview(quality: .good, loss: 0, bestUCI: move.uci, bestSAN: game.sans[index],
                               comment: ending.map(drawText) ?? "Tek yasal hamle buydu; başka seçeneğin yoktu.",
+                              detail: ending == nil ? "Kurallara göre yapabileceğin tek hamle buydu; başka seçeneğin yoktu." : nil,
                               evaluation: sign * later(score))
         }
 
@@ -132,8 +142,9 @@ public enum Coach {
         let facts = Commentary(game: game, move: move, before: before, after: after, best: best.move,
                                bestScore: best.score, playedScore: played.score, reply: played.replies.first,
                                quality: quality, loss: lost, ending: ending, sacrifice: sacrifice)
+        let comment = facts.text, detail = facts.explained.text
         return MoveReview(quality: quality, loss: lost, bestUCI: best.move.uci, bestSAN: before.san(best.move),
-                          comment: facts.text, evaluation: sign * later(played.score))
+                          comment: comment, detail: detail == comment ? nil : detail, evaluation: sign * later(played.score))
     }
 
     /// Hamle kayıplarından isabet yüzdesi 0...100
