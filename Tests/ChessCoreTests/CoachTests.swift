@@ -222,21 +222,22 @@ final class CoachTests: XCTestCase {
         }
     }
 
-    /// Vezir f4 piyonunu zaten tehdit ederken oynanan h3: yorum hem kısa hem ayrıntılı haliyle anlaşılır kalmalı.
+    /// Vezir f4 piyonunu zaten tehdit ederken oynanan h3. Motorun vardığı sonuç elle verilir; sınanan, cümlenin iki halidir.
     func testDetailSpellsOutMoves() throws {
         let g = game("rn1k1b1r/p3p2p/1p3p1n/1NpP4/3P1Pq1/5N2/PPP1QP1P/R3K2R w KQ - 0 12", "h3")
-        let r = try review(g, time: 1)
-        // Kaybın büyüklüğü arama derinliğine göre sınırların iki yanına düşebilir.
-        XCTAssertTrue([.inaccuracy, .mistake, .blunder].contains(r.quality), r.quality.rawValue)
-        let best = try XCTUnwrap(r.bestUCI.flatMap(Move.init(uci:)))
-        let san = turkishSAN(try XCTUnwrap(r.bestSAN))
-        XCTAssertTrue(r.comment.contains("Daha iyisi: \(san)."), r.comment)
-        let detail = try XCTUnwrap(r.detail)
-        // Notasyon parantezde kalır; önünde hamlenin sözle anlatımı durur.
-        XCTAssertTrue(detail.contains("Daha iyisi: \(MoveWords.describe(best, in: g.positions[0]))."), detail)
-        XCTAssertTrue(MoveWords.describe(best, in: g.positions[0]).hasSuffix("(\(san))"))
-        if r.comment.contains("Vxf4") { XCTAssertTrue(detail.contains("g4’teki vezirle f4’teki piyonu almak (Vxf4)"), detail) }
-        XCTAssertGreaterThan(detail.count, r.comment.count)
+        let facts = Commentary(game: g, move: try XCTUnwrap(g.lastMove), before: g.positions[0], after: g.position,
+                               best: try XCTUnwrap(Move(uci: "d5d6")), bestScore: 180, playedScore: -90,
+                               reply: try XCTUnwrap(Move(uci: "g4f4")), quality: .blunder, loss: 24, ending: nil, sacrifice: nil)
+        XCTAssertEqual(facts.text, "Üstünlüğün eridi. Daha iyisi: d6. Rakibin en güçlü yanıtı: Vxf4.")
+        XCTAssertEqual(facts.explained.text, "Bu hamleden önce öndeydin; şimdi konum dengelendi. Daha iyisi: d5’teki piyonu d6’ya sürmek (d6). "
+            + "Rakibin en güçlü yanıtı: g4’teki vezirle f4’teki piyonu almak (Vxf4).")
+        XCTAssertLessThanOrEqual(facts.explained.text.count, Commentary.detailLimit)
+        // Üstünlük yokken de ayrıntılı anlatım kaybın büyüklüğünü söyler.
+        let level = Commentary(game: g, move: facts.move, before: facts.before, after: facts.after, best: facts.best, bestScore: 60,
+                               playedScore: -90, reply: facts.reply, quality: .mistake, loss: 14, ending: nil, sacrifice: nil)
+        XCTAssertEqual(level.text, "Piyonun f4 karesinde savunmasız kaldı. Daha iyisi: d6.")
+        XCTAssertEqual(level.explained.text, "Piyonun f4 karesinde korumasız kaldı; rakip onu karşılıksız alabiliyor: "
+            + "g4’teki vezirle f4’teki piyonu almak (Vxf4). Daha iyisi: d5’teki piyonu d6’ya sürmek (d6).")
     }
 
     func testMoveWords() {
