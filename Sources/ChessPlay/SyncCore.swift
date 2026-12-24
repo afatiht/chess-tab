@@ -120,11 +120,18 @@ public struct SyncKeyFile: Sendable {
 
 // MARK: Maç
 
-func milliseconds(_ date: Date) -> Int { Int((date.timeIntervalSince1970 * 1000).rounded()) }
+/// Anlam taşıyan en büyük an (yaklaşık 5138 yılı). Dışarıdan gelen sayılar bununla sınırlanır; toplama hiç taşmaz.
+let latestInstant = 100_000_000_000_000
+
+func milliseconds(_ date: Date) -> Int {
+    let value = (date.timeIntervalSince1970 * 1000).rounded()
+    return value.isNaN ? 0 : Int(min(max(value, 0), Double(latestInstant)))
+}
 
 /// Değişikliklerin kimliği. Yalnız rakip cevabı olan değişiklikler yarışta sessizce bırakılabilir.
+/// `start` yeni maçın, `help` ipucu ve geri almanın izidir.
 enum EditKind: String {
-    case player = "p", reply = "r", join = "j"
+    case player = "p", reply = "r", join = "j", start = "n", help = "h"
     func newID() -> String { rawValue + Base32.random(7) }
 }
 
@@ -149,6 +156,12 @@ public struct SyncGame: Codable, Sendable, Equatable {
     public var trail: [String]
 
     var edit: String { trail.last ?? "" }
+
+    /// İzde görünen, bu maçta alınmış yardımlar
+    var helpCount: Int {
+        let start = trail.lastIndex { $0.hasPrefix(EditKind.start.rawValue) } ?? 0
+        return trail[start...].filter { $0.hasPrefix(EditKind.help.rawValue) }.count
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id = "i", startFEN = "f", moves = "m", declared = "d", playerColor = "c", opponentID = "o", reviews = "r"
@@ -179,10 +192,11 @@ private struct PackedReview: Codable {
     init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
         index = try c.decode(Int.self)
-        let quality = try c.decode(MoveQuality.self), loss = try c.decode(Int.self)
+        let quality = try c.decode(MoveQuality.self), loss = min(max(try c.decode(Int.self), 0), 1000)
         let uci = try c.decode(String.self), san = try c.decode(String.self)
         review = MoveReview(quality: quality, loss: Double(loss) / 10, bestUCI: uci.isEmpty ? nil : uci, bestSAN: san.isEmpty ? nil : san,
-                            comment: try c.decode(String.self), evaluation: try c.decode(Int.self))
+                            comment: try c.decode(String.self),
+                            evaluation: min(max(try c.decode(Int.self), -1_000_000), 1_000_000))
         if !c.isAtEnd, case let detail = try c.decode(String.self), !detail.isEmpty { review.detail = detail }
     }
 }
@@ -214,8 +228,8 @@ extension SyncGame {
         opponentID = try c.decode(String.self, forKey: .opponentID)
         let packed = try c.decode([PackedReview].self, forKey: .reviews)
         reviews = Dictionary(packed.map { ($0.index, $0.review) }, uniquingKeysWith: { $1 })
-        startedAt = try c.decode(Int.self, forKey: .startedAt)
-        updatedAt = try c.decode(Int.self, forKey: .updatedAt)
+        startedAt = min(max(try c.decode(Int.self, forKey: .startedAt), 0), latestInstant)
+        updatedAt = min(max(try c.decode(Int.self, forKey: .updatedAt), 0), latestInstant)
         writer = try c.decode(String.self, forKey: .writer)
         trail = try words(.trail)
         guard !trail.isEmpty else {
@@ -251,6 +265,7 @@ extension SyncGame {
         match.trail = trail
         match.updatedAt = updatedAt
         match.writer = writer
+        match.helpCount = helpCount
         match.reviews = reviews.filter { moves.indices.contains($0.key) }
         return match
     }

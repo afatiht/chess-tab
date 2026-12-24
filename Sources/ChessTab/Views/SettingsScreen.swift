@@ -261,13 +261,14 @@ import SwiftUI
     let store: GameStore
     let navigate: (Screen) -> Void
     @State private var pendingFEN: String?
-    @State private var failed = false
+    @State private var problem: String?
     @Environment(\.boardTheme) private var theme
 
     var body: some View {
         SettingsCard(title: "Konum ve kayıt") {
             if let fen = pendingFEN {
-                note("Panodaki konum yüklenirse süren oyunun silinecek.")
+                note(store.abandonment == .loss ? "Panodaki konum yüklenirse kaybettiğin oyun yenilgi sayılacak."
+                                               : "Panodaki konum yüklenirse süren oyunun silinecek.")
                 HStack(spacing: Gap.s) {
                     Button("Vazgeç") { pendingFEN = nil }
                         .buttonStyle(CompactButtonStyle())
@@ -282,7 +283,7 @@ import SwiftUI
                     CopyButton(title: "PGN kopyala") { store.pgn }
                         .disabled(store.mode != .match || store.game.moves.isEmpty)
                 }
-                if failed { note("Panoda geçerli bir FEN konumu bulunamadı.") }
+                if let problem { note(problem) }
             }
         }
     }
@@ -295,19 +296,14 @@ import SwiftUI
     }
 
     private func paste() {
-        failed = false
         let text = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Position(fen: text) != nil else {
-            failed = true
-            return
-        }
-        // Bulmacadayken arkadaki maçın durumu bilinmez; sormak daha güvenli.
-        let mayLoseGame = store.mode != .match || (store.result == nil && !store.game.moves.isEmpty)
-        if mayLoseGame { pendingFEN = text } else { load(text) }
+        problem = GameStore.problem(withFEN: text)
+        guard problem == nil else { return }
+        if store.abandonment != nil { pendingFEN = text } else { load(text) }
     }
 
     private func load(_ fen: String) {
         pendingFEN = nil
-        if store.load(fen: fen) { navigate(.game) } else { failed = true }
+        if store.load(fen: fen) { navigate(.game) } else { problem = GameStore.problem(withFEN: fen) }
     }
 }

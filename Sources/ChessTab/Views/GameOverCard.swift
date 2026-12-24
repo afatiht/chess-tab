@@ -37,6 +37,13 @@ import SwiftUI
                     .font(.system(size: 12.5))
                     .foregroundStyle(theme.secondaryText)
                     .multilineTextAlignment(.center)
+                if let note = store.resultNote {
+                    Text(verbatim: note)
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.text)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             figures
             VStack(spacing: Gap.s) {

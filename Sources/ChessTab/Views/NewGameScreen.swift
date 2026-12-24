@@ -35,7 +35,7 @@ import SwiftUI
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: Gap.s) {
-                    DailyPuzzleCard(info: DailyPuzzleInfo(stats: store.stats)) { puzzle in
+                    DailyPuzzleCard(info: DailyPuzzleInfo(store: store)) { puzzle in
                         store.startPuzzle(puzzle)
                         navigate(.game)
                     }
@@ -65,8 +65,9 @@ import SwiftUI
                     }
                 }
             }
-            if abandonsGame {
-                Label("Rakibinle süren oyunun silinecek.", systemImage: "exclamationmark.triangle.fill")
+            if let abandonment = store.abandonment {
+                Label(abandonment == .loss ? "Kaybettiğin oyunu bırakırsan yenilgi sayılacak." : "Rakibinle süren oyunun silinecek.",
+                      systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(MoveQuality.mistake.panelTint(isDark: theme.isDark))
                     .frame(maxWidth: .infinity)
@@ -81,10 +82,6 @@ import SwiftUI
             .keyboardShortcut(.defaultAction)
             .help("Yeni oyunu başlat")
         }
-    }
-
-    private var abandonsGame: Bool {
-        store.mode == .match && store.result == nil && !store.game.moves.isEmpty
     }
 
     /// Oyuncunun puanına en yakın rakip.

@@ -17,7 +17,7 @@ import XCTest
         settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
     }
     override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent(suite))
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
@@ -49,6 +49,21 @@ import XCTest
         let m = s.game.position.legalMoves().first { $0.promotion == nil }!
         XCTAssertTrue(s.drop(from: m.from, to: m.to))
     }
+    /// Verilen hamlelerin oynandığı bir maçla açılmış masa
+    private func seat(_ moves: [String], color: PieceColor = .white, opponent: String = "cirak", _ change: (inout Match) -> Void = { _ in }) -> GameStore {
+        var match = Match(game: Game(startFEN: Position.startFEN, uciMoves: moves)!, playerColor: color, opponentID: opponent, startedAt: clock)
+        change(&match)
+        // Önceki masanın sıradaki kaydı bu dosyanın üstüne yazmasın.
+        directory = directory.appendingPathComponent("masa")
+        let file = StateFile(directory: directory)
+        file.save(SavedState(match: match, puzzle: nil, stats: PlayerStats(), ledger: SyncLedger(),
+                             device: DeviceIdentity(id: "test", host: nil), syncBase: nil))
+        file.flush()
+        return makeSlowStore()
+    }
+    /// Beyazın sıradaki hamlesi (h5f7) çoban matıdır.
+    private let beforeScholarsMate = ["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6"]
+
     private func record(_ s: GameStore) -> () -> [GameEvent] {
         let box = Box()
         s.onEvent = { box.events.append($0) }
@@ -246,21 +261,21 @@ import XCTest
 
     // MARK: Sonuç ve istatistik
     func testMateWinCountsOnceEvenAfterUndo() async {
-        let s = makeSlowStore()
-        XCTAssertTrue(s.load(fen: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"))
+        let s = seat(beforeScholarsMate)
         let events = record(s)
-        play(s, "a1a8")
+        play(s, "h5f7")
         XCTAssertEqual(s.result, .checkmate(winner: .white))
         XCTAssertEqual(events(), [.check, .win])
         XCTAssertEqual(s.stats.wins, 1); XCTAssertEqual(s.stats.streak, 1)
-        XCTAssertEqual(s.stats.rating, 800)   // özel konum puansızdır
-        XCTAssertNil(s.ratingChange)
+        XCTAssertEqual(s.ratingChange, s.stats.rating - 800)
+        XCTAssertEqual(s.resultNote, "Hiç yardım almadan kazandın.")
         XCTAssertGreaterThan(s.evaluation, 90_000)
         XCTAssertFalse(s.isThinking)
         s.undo()
         XCTAssertNil(s.result); XCTAssertTrue(s.isPlayerTurn)
-        play(s, "a1a8")
+        play(s, "h5f7")
         XCTAssertEqual(s.stats.games, 1)
+        XCTAssertNil(s.ratingChange); XCTAssertEqual(s.resultNote, "Bu oyun ilk bitişiyle deftere geçti.")
         s.newGame(color: .white, opponent: s.opponent)
         XCTAssertEqual(s.stats.games, 1)
     }
@@ -279,7 +294,6 @@ import XCTest
         XCTAssertTrue(s.load(fen: "7k/8/6K1/8/8/8/8/5Q2 w - - 0 1"))
         play(s, "f1f7")
         XCTAssertEqual(s.result, .draw(.stalemate))
-        XCTAssertEqual(s.stats.draws, 1)
         XCTAssertEqual(s.lastEvent?.event, .draw)
     }
 
@@ -310,6 +324,52 @@ import XCTest
         XCTAssertEqual(s.stats, PlayerStats())
     }
 
+    func testCustomPositionStaysOutOfTheLedger() async {
+        let s = makeSlowStore()
+        XCTAssertTrue(s.load(fen: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"))
+        play(s, "a1a8")
+        XCTAssertEqual(s.lastEvent?.event, .win)
+        XCTAssertEqual(s.stats, PlayerStats()); XCTAssertNil(s.ratingChange)
+        XCTAssertEqual(s.resultNote, "Kendi konumundan başladığı için deftere yazılmadı.")
+    }
+
+    func testHelpedWinGivesNoPoints() async {
+        let once = seat(beforeScholarsMate) { $0.helpCount = 1 }
+        play(once, "h5f7")
+        XCTAssertGreaterThan(once.ratingChange ?? 0, 0); XCTAssertNil(once.resultNote)
+        let twice = seat(beforeScholarsMate) { $0.helpCount = 1 }
+        twice.undo(); XCTAssertEqual(twice.helpCount, 2)
+        play(twice, "d1h5"); twice.saveNow()
+        XCTAssertEqual(makeSlowStore().helpCount, 2, "Yardım sayısı kayıtta kalır")
+        let won = seat(beforeScholarsMate) { $0.helpCount = 2 }
+        play(won, "h5f7")
+        XCTAssertEqual(won.stats.wins, 1); XCTAssertEqual(won.ratingChange, 0); XCTAssertEqual(won.stats.rating, 800)
+        XCTAssertNotNil(won.resultNote)
+        let lost = seat(beforeScholarsMate) { $0.helpCount = 2 }
+        lost.resign()
+        XCTAssertLessThan(lost.ratingChange ?? 0, 0, "Yardım yenilgiyi silmez")
+        lost.newGame(color: .white, opponent: Opponent.all[0])
+        XCTAssertEqual(lost.helpCount, 0)
+    }
+
+    func testAbandoningALostGameCountsAsLoss() async {
+        let even = seat(beforeScholarsMate)
+        XCTAssertEqual(even.abandonment, .discarded)
+        even.newGame(color: .white, opponent: Opponent.all[0])
+        XCTAssertEqual(even.stats.games, 0); XCTAssertNil(even.abandonment)
+
+        let losing = seat(beforeScholarsMate) { $0.evaluation = -900 }
+        XCTAssertEqual(losing.abandonment, .loss)
+        losing.startPuzzle(twoMover)
+        XCTAssertEqual(losing.abandonment, .loss, "Bulmaca ardında bekleyen maç da söylenir")
+        losing.newGame(color: .white, opponent: Opponent.all[0])
+        XCTAssertEqual(losing.stats.losses, 1); XCTAssertLessThan(losing.stats.rating, 800)
+        XCTAssertNil(losing.ratingChange); XCTAssertNil(losing.abandonment)
+
+        let black = seat(["e2e4", "e7e5", "g1f3", "b8c6"], color: .black) { $0.evaluation = -900 }
+        XCTAssertEqual(black.abandonment, .discarded, "Siyah kazanıyor")
+    }
+
     func testRatingMath() async {
         var stats = PlayerStats()
         let rival = Opponent.all[0]
@@ -334,6 +394,31 @@ import XCTest
         XCTAssertNotNil(s.speech)
         XCTAssertEqual(events(), [])
     }
+
+    func testEveryoneAcceptsADeadDraw() async {
+        // Atlar yirmi hamle boyunca gidip geliyor; tekrar olmasın diye sonuç ilan edilmeden önce durulur.
+        let shuffle = Self.quietMoves
+        for id in Opponent.all.map(\.id) {
+            let s = seat(shuffle, opponent: id)
+            XCTAssertNil(s.result); XCTAssertGreaterThanOrEqual(s.game.position.halfmoveClock, 30)
+            s.offerDraw()
+            XCTAssertEqual(s.result, .draw(.agreement), id)
+        }
+        let tense = seat(shuffle, opponent: "gokbilimci") { $0.evaluation = -90 }
+        tense.offerDraw(); XCTAssertNil(tense.result)
+    }
+
+    /// Dört piyon hamlesinden sonra aynı konumu iki kereden çok yinelemeyen kale ve at gezintileri
+    private static let quietMoves: [String] = {
+        var game = Game(startFEN: Position.startFEN, uciMoves: ["a2a4", "a7a5", "h2h4", "h7h5"])!
+        while game.moves.count < 44 {
+            let known = Set(game.positions.map(\.repetitionKey)), position = game.position
+            game.play(position.legalMoves().first {
+                position[$0.from]?.kind != .pawn && position.capturedPiece(by: $0) == nil && !known.contains(position.applying($0).repetitionKey)
+            }!)
+        }
+        return game.moves.map(\.uci)
+    }()
 
     // MARK: İpucu ve koç
     func testHint() async {
@@ -380,6 +465,9 @@ import XCTest
         play(s, "e2e4")
         XCTAssertFalse(s.load(fen: "saçma"))
         XCTAssertFalse(s.load(fen: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), "Bitmiş konum")
+        XCTAssertEqual(GameStore.problem(withFEN: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), "Panodaki konumda oyun zaten bitmiş.")
+        XCTAssertNotEqual(GameStore.problem(withFEN: "saçma"), GameStore.problem(withFEN: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"))
+        XCTAssertNil(GameStore.problem(withFEN: Position.startFEN))
         XCTAssertEqual(s.game.sans, ["e4"])
     }
 
@@ -446,10 +534,63 @@ import XCTest
         XCTAssertEqual(makeStore().game.sans, ["e4"])
         try Data("çöp".utf8).write(to: file.url)
         try Data().write(to: file.backupURL)
+        let recovered = makeSlowStore()
+        XCTAssertEqual(recovered.game.sans, ["e4"], "Günlük yedek")
+        XCTAssertNotNil(recovered.storageNotice)
+        recovered.dismissStorageNotice(); XCTAssertNil(recovered.storageNotice)
+        try Data().write(to: file.dailyURL)
         let fresh = makeSlowStore()
         XCTAssertEqual(fresh.game, Game())
         play(fresh, "d2d4"); fresh.saveNow()
         XCTAssertEqual(makeStore().game.sans, ["d4"])
+    }
+
+    func testUnreadableFileIsSetAside() async throws {
+        let s = makeSlowStore()
+        play(s, "e2e4"); s.saveNow()
+        XCTAssertNil(makeSlowStore().storageNotice)
+        let file = StateFile(directory: directory)
+        func copies(_ reason: String) throws -> [Data] {
+            try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix("state.\(reason)-") }.map { try Data(contentsOf: $0) }
+        }
+        XCTAssertEqual(try copies("bozuk"), [])
+        let broken = Data("çöp".utf8)
+        for _ in 0..<8 { clock += 60; try broken.write(to: file.url); _ = makeSlowStore() }
+        XCTAssertEqual(try copies("bozuk"), Array(repeating: broken, count: 5))
+        // Gelecekteki bir sürümün kaydı üstüne yazılmadan önce saklanır.
+        let newer = Data(String(decoding: try Data(contentsOf: file.backupURL), as: UTF8.self)
+            .replacingOccurrences(of: "\"version\":1", with: "\"version\":2").utf8)
+        try newer.write(to: file.url)
+        let r = makeSlowStore()
+        XCTAssertEqual(r.game.sans, ["e4"]); XCTAssertNil(r.storageNotice)
+        r.saveNow()
+        XCTAssertEqual(try copies("surum2"), [newer])
+    }
+
+    func testDailyBackupLagsBehind() async throws {
+        let s = makeSlowStore()
+        play(s, "e2e4"); s.saveNow()
+        s.newGame(color: .white, opponent: Opponent.all[0]); play(s, "d2d4"); s.saveNow()
+        let file = StateFile(directory: directory)
+        func sans(_ url: URL) throws -> [String]? { try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: url)).match?.game.sans }
+        let kept = try sans(file.dailyURL)
+        XCTAssertNotEqual(kept, ["d4"]); XCTAssertEqual(try sans(file.backupURL), ["d4"])
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-90_000)], ofItemAtPath: file.dailyURL.path)
+        s.newGame(color: .white, opponent: Opponent.all[0]); s.saveNow()
+        XCTAssertEqual(try sans(file.dailyURL), ["d4"])
+    }
+
+    func testFailedSaveIsReportedAndRetried() async throws {
+        // Klasörün yerinde bir dosya duruyor: yazılamaz.
+        try Data().write(to: directory)
+        let s = makeStore { $0.thinking = 30...31; $0.saveRetry = 0.05 }
+        play(s, "e2e4")
+        await wait { s.storageNotice != nil }
+        try FileManager.default.removeItem(at: directory)
+        await wait { s.storageNotice == nil }
+        s.saveNow()
+        XCTAssertEqual(makeSlowStore().game.sans, ["e4"])
     }
 
     func testDamagedMatchKeepsStats() async throws {
@@ -493,6 +634,35 @@ import XCTest
         s.exitPuzzle()
         XCTAssertEqual(s.mode, .match); XCTAssertEqual(s.game, match)
         XCTAssertTrue(s.manualFlip); XCTAssertTrue(s.isThinking)
+    }
+
+    func testDailyPuzzleSolvedAfterMidnightCountsForItsDay() async {
+        let s = makeSlowStore()
+        let yesterdays = s.dailyPuzzle
+        s.startPuzzle(yesterdays); s.saveNow()
+        clock += 86_400
+        let r = makeStore()
+        r.resume()
+        XCTAssertNotEqual(r.dailyPuzzle.id, yesterdays.id)
+        await solve(yesterdays, on: r)
+        XCTAssertFalse(r.isDailySolved)
+        XCTAssertEqual(r.stats.puzzleStreak, 1, "Dünün bulmacası düne yazılır")
+        r.startPuzzle(r.dailyPuzzle); await solve(r.dailyPuzzle, on: r)
+        XCTAssertTrue(r.isDailySolved); XCTAssertEqual(r.stats.puzzleStreak, 2)
+        // Batıya uçunca yerel gün geri gelir; dünkü çözüm yine sayılır.
+        clock -= 86_400
+        r.resume()
+        XCTAssertTrue(r.isDailySolved); XCTAssertEqual(r.stats.puzzleStreak, 2)
+    }
+
+    private func solve(_ p: Puzzle, on s: GameStore) async {
+        for i in stride(from: 0, to: p.solution.count, by: 2) {
+            await wait { s.game.moves.count == i }
+            let m = Move(uci: p.solution[i])!
+            XCTAssertTrue(s.drop(from: m.from, to: m.to))
+            if let kind = m.promotion { s.choosePromotion(kind) }
+        }
+        XCTAssertEqual(s.puzzleStatus, .solved, "bulmaca \(p.id)")
     }
 
     func testAnyCheckmateSolves() async {
@@ -540,15 +710,8 @@ import XCTest
     func testDailyStreak() async {
         let s = makeStore()
         func solveDaily() async {
-            let p = s.dailyPuzzle
-            s.startPuzzle(p)
-            for i in stride(from: 0, to: p.solution.count, by: 2) {
-                await wait { s.game.moves.count == i }
-                let m = Move(uci: p.solution[i])!
-                XCTAssertTrue(s.drop(from: m.from, to: m.to))
-                if let kind = m.promotion { s.choosePromotion(kind) }
-            }
-            XCTAssertEqual(s.puzzleStatus, .solved, "bulmaca \(p.id)")
+            s.startPuzzle(s.dailyPuzzle)
+            await solve(s.dailyPuzzle, on: s)
         }
         await solveDaily(); await solveDaily()
         XCTAssertTrue(s.isDailySolved); XCTAssertEqual(s.stats.puzzleStreak, 1)

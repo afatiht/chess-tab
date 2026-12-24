@@ -134,7 +134,8 @@ public struct SyncConflict: Equatable, Sendable {
             var isDiverged = false
             switch SyncMerge.verdict(local: local, remote: remote.game, base: store.syncBase) {
             case .same:
-                store.apply(local.absorbingReviews(of: remote.game))
+                // Aynı değişiklikte ayrılan alan kalmışsa röledeki geçerlidir; iki Mac birbirinin üstüne yazıp durmaz.
+                store.apply(remote.game.absorbingReviews(of: local))
             case .local(let join):
                 let merged = local.absorbingReviews(of: remote.game)
                 store.apply(join ? merged.joined(with: remote.game) : merged)
