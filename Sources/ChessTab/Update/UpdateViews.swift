@@ -12,24 +12,32 @@ struct UpdateBanner: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let release = visibleRelease {
-                content(release)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .card()
-                    .padding(.bottom, 8)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            if let notice = updater.notice {
+                strip { warning(notice) }
+            } else if let release = visibleRelease {
+                strip { content(release) }
             }
         }
         .animation(.easeOut(duration: 0.22), value: visibleRelease)
+        .animation(.easeOut(duration: 0.22), value: updater.notice)
+    }
+
+    private func strip(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+            .padding(.bottom, 8)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
     }
 
     private var visibleRelease: UpdateRelease? {
         guard !updater.isBannerHidden, let release = updater.release else { return nil }
         switch updater.state {
         case .available, .downloading, .installing, .failed: return release
-        case .idle, .checking, .upToDate: return nil
+        case .checking: return updater.isRefreshing ? release : nil
+        case .idle, .upToDate: return nil
         }
     }
 
@@ -38,6 +46,8 @@ struct UpdateBanner: View {
         switch updater.state {
         case .downloading(let value):
             progressRow("Sürüm \(release.version.description) indiriliyor", value: value)
+        case .checking:
+            progressRow("Sürüm bilgisi yenileniyor", value: nil)
         case .installing:
             progressRow("Kuruluyor, ChessTab yeniden açılacak", value: nil)
         case .failed(let message):
@@ -53,14 +63,16 @@ struct UpdateBanner: View {
                 Text("Sürüm \(release.version.description) hazır")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.text)
+                    .lineLimit(1)
                 if let first = release.notes?.components(separatedBy: "\n").first {
                     Text(first.hasPrefix("• ") ? String(first.dropFirst(2)) : first)
                         .font(.system(size: 11.5))
                         .foregroundStyle(theme.secondaryText)
                         .truncationMode(.tail)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .lineLimit(1)
             .help(release.notes ?? "")
             Spacer(minLength: 8)
             Button("Sonra") { updater.later() }
@@ -102,6 +114,18 @@ struct UpdateBanner: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func warning(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Kapat") { updater.later() }
+                .buttonStyle(ThemedButtonStyle(prominent: false))
+        }
+    }
+
     private func failure(_ message: String, _ release: UpdateRelease) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(message)
@@ -115,7 +139,7 @@ struct UpdateBanner: View {
                 Spacer(minLength: 8)
                 Button("Kapat") { updater.later() }
                     .buttonStyle(ThemedButtonStyle(prominent: false))
-                Button("Yeniden dene") { updater.install() }
+                Button("Yeniden dene") { updater.retry() }
                     .buttonStyle(ThemedButtonStyle(prominent: true))
             }
         }

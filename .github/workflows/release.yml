@@ -29,14 +29,43 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
+      # Testlerden önce: eksik not ya da anahtar yirmi dakika sonra değil hemen anlaşılsın
+      - name: Notları ve imza anahtarını denetle
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          bash scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notlar.md"
+          public="$(sed -n 's/.*static let publicKey = "\(.*\)".*/\1/p' Sources/ChessPlay/UpdateKey.swift)"
+          if [[ -n "$public" && -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo "::error::Uygulamada yayıncı anahtarı var ama UPDATE_SIGNING_KEY sırrı yok; imzasız sürüm kurulu uygulamalara ulaşamaz"; exit 1
+          fi
+          if [[ -n "$public" && "$(swift scripts/update-key.swift public)" != "$public" ]]; then
+            echo "::error::UPDATE_SIGNING_KEY uygulamadaki açık anahtarın eşi değil"; exit 1
+          fi
+          echo "PUBLIC_KEY=$public" >> "$GITHUB_ENV"
+
+      # Uygulama son yayımlanan sürüme bakar. Dosyaları hazır olana kadar sürüm taslakta kalır.
+      - name: Sitede açılmış sürümü taslağa al
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          state="$(gh release view "$TAG" --json isDraft,assets --jq 'if .isDraft then "taslak" elif any(.assets[]; .name == "ChessTab.zip") then "yayında" else "boş" end' 2>/dev/null || echo yok)"
+          echo "Sürüm: $state"
+          case "$state" in
+            yayında) echo "::error::$TAG zaten yayımlandı. İndirilen dosya sonradan değiştirilmez; VERSION'ı artırıp yeni etiket gönder"; exit 1 ;;
+            boş) gh release edit "$TAG" --draft ;;
+          esac
+
       - name: Testler
         run: swift test
 
       - name: Uygulamayı paketle
         run: bash scripts/build-app.sh
 
-      # Kullanıcının indireceği arşivin kendisi denetlenir
+      # Kullanıcının indireceği arşivin kendisi denetlenir ve açılır
       - name: Paketi doğrula
+        timeout-minutes: 5
         run: |
           out="$RUNNER_TEMP/dogrula"
           mkdir -p "$out"
@@ -46,37 +75,44 @@ jobs:
           if [[ "$built" != "$VERSION" ]]; then
             echo "::error::Paketteki sürüm yanlış: $built"; exit 1
           fi
-          codesign --verify --deep --strict --verbose=2 "$app"
-          lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
+          ./scripts/check-app.sh "$app"
           ./scripts/make-dmg.sh "$app" dist/ChessTab.dmg
 
-      - name: GitHub sürümünü oluştur
+      - name: Güncelleme arşivini imzala
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then echo "İmza anahtarı yok, atlandı"; exit 0; fi
+          swift scripts/update-key.swift sign dist/ChessTab.zip
+          swift scripts/update-key.swift verify dist/ChessTab.zip "${PUBLIC_KEY:-$(swift scripts/update-key.swift public)}"
+
+      - name: Sürümü yayımla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cat > "$RUNNER_TEMP/notlar.md" <<'NOTLAR'
-          ## Yenilikler
-          - **Detaylı açıklama:** **Ayarlar > Oyun > Detaylı açıklama** açıkken koç, hamleleri notasyonla değil sözcüklerle anlatır. Örneğin “Daha iyisi: d6.” yerine “Daha iyisi: d5’teki piyonu d6’ya sürmek (d6).” yazar; rakibin yanıtını da aynı dille söyler.
-          - **Terimler açıklanır:** Çatal, açmaz, rok ve geçer piyon gibi sözlerin ne anlama geldiği cümlenin içinde anlatılır; hatalarda kaybın büyüklüğü de söylenir.
-          - **İpucu da sözcüklerle:** Anahtar açıkken ipucu “Af3” yerine “g1’deki atı f3’e oynamak (Af3)” diye yazılır.
+          files=(dist/ChessTab.dmg dist/ChessTab.zip)
+          if [[ -f dist/ChessTab.zip.sig ]]; then files+=(dist/ChessTab.zip.sig); fi
 
-          Detaylı açıklama yalnız bu sürümden sonra değerlendirilen hamlelerde görünür; önceki hamleler kısa yorumla kalır. Anahtar varsayılan olarak kapalıdır.
-
-          1.2.0 ile gelen gerçek rakiple oyun: Yeni oyun ekranının başındaki **Gerçek rakiple oyna** kartından davet kodu oluşturup arkadaşına gönder ya da **Rakip bul** ile o an rakip arayan biriyle eşleş.
-
-          ## Kurulum
-          1. `ChessTab.dmg` dosyasını indirip aç, ChessTab’ı **Uygulamalar** klasörüne sürükle. (`ChessTab.zip` uygulama içi güncelleme içindir.)
-          2. Uygulama Apple tarafından onaylanmadığı (noter onaysız) için macOS ilk açılışı engeller. Bir kez açmayı dene, ardından **Sistem Ayarları > Gizlilik ve Güvenlik** bölümünde **Yine de Aç** düğmesine bas.
-
-          ChessTab zaten kuruluysa ayarlardaki **Şimdi denetle** ile uygulama içinden güncelleyebilirsin.
-
-          NOTLAR
-          # Sürüm GitHub sitesinden açıldıysa paket ona eklenir, yalnız etiket geldiyse sürüm oluşturulur
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/ChessTab.dmg dist/ChessTab.zip --clobber
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "ChessTab $VERSION" --notes-file "$RUNNER_TEMP/notlar.md" --generate-notes
+          elif [[ -z "$(gh release view "$TAG" --json body --jq .body)" ]]; then
             gh release edit "$TAG" --title "ChessTab $VERSION" --notes-file "$RUNNER_TEMP/notlar.md"
-          else
-            gh release create "$TAG" dist/ChessTab.dmg dist/ChessTab.zip --verify-tag --title "ChessTab $VERSION" \
-              --notes-file "$RUNNER_TEMP/notlar.md" --generate-notes
-          fi
+          fi # Sitede elle yazılmış notlara dokunulmaz
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+          # Uygulama özeti olmayan sürümü kurmaz; yüklenen dosya buradakinin aynısı olmalı
+          id="$(gh release view "$TAG" --json databaseId --jq .databaseId)"
+          for file in "${files[@]}"; do
+            name="$(basename "$file")"
+            wanted="sha256:$(shasum -a 256 "$file" | cut -d' ' -f1)"
+            for _ in {1..10}; do
+              found="$(gh api "repos/$GH_REPO/releases/$id" --jq ".assets[] | select(.name == \"$name\") | .digest // empty")"
+              if [[ -n "$found" ]]; then break; fi
+              sleep 3
+            done
+            if [[ "$found" != "$wanted" ]]; then
+              echo "::error::$name yüklemesi doğrulanamadı (${found:-özet yok}); sürüm taslakta bırakıldı"; exit 1
+            fi
+          done
+          gh release edit "$TAG" --draft=false --latest

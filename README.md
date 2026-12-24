@@ -65,7 +65,7 @@ Taşı sürükleyin ya da önce taşa, sonra gideceği kareye tıklayın. Rakip 
 
 | Tuş | İşlev |
 |---|---|
-| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | Paneli her yerden aç veya kapat (ayarlardan kapatılabilir) |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | Paneli her yerden aç veya kapat (ayarlardan değiştirilebilir ya da kapatılabilir) |
 | <kbd>⌘</kbd> <kbd>N</kbd> | Yeni oyun |
 | <kbd>⌘</kbd> <kbd>P</kbd> | Paneli sabitle veya bırak |
 | <kbd>⌘</kbd> <kbd>Z</kbd> | Hamleyi geri al |
@@ -129,14 +129,32 @@ Uygulamayı kaldırmak için ChessTab'dan çıkıp `ChessTab.app` dosyasını si
 
 ```sh
 swift test                         # kurallar, motor ve oyun akışı testleri
-swift run ChessTab                 # paketlemeden çalıştırır (yalnızca macOS)
+swift run ChessTab                 # paketlemeden çalıştırır (yalnızca macOS); kayıtları ayrı durur
 ./scripts/build-app.sh             # dist/ içine evrensel uygulama ve ChessTab.zip
 ./scripts/make-dmg.sh              # dist/ içindeki uygulamadan ChessTab.dmg
 ./scripts/build-app.sh --native    # yalnızca bu Mac'in mimarisi, daha hızlı
 ```
 
-Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest`, iki oyuncuyu gerçek röle üzerinden aynı masaya oturtmak için `--duel-selftest` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
+`swift run` ile çalışan kopya kurulu uygulamanın oyununa dokunmaz; kayıtlarını `~/Library/Application Support/ChessTab-gelistirme` klasöründe tutar.
 
-Yeni sürüm yayımlamak için `VERSION` dosyasını güncelleyin ve aynı numarayla bir etiket gönderin (örneğin `v1.2.0`); gerisini GitHub Actions yapar.
+Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest`, iki oyuncuyu gerçek röle üzerinden aynı masaya oturtmak için `--duel-selftest`, temaların yazı karşıtlığını denetlemek için `--contrast-check` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
+
+### Yeni sürüm yayımlamak
+
+1. `VERSION` dosyasını güncelleyin.
+2. `surum-notlari/<sürüm>.md` dosyasını yazın. İlk satır uygulamadaki güncelleme şeridinde görünür: en çok 80 karakterlik düz bir cümle olsun. Kurulum bölümü kendiliğinden eklenir. `./scripts/release-notes.sh <sürüm>` sonucu gösterir.
+3. Değişiklikleri gönderin, derleme yeşilse aynı numarayla bir etiket gönderin (örneğin `v1.4.0`).
+
+Gerisini GitHub Actions yapar: sınar, paketler, arşivdeki uygulamayı açıp dener, dosyaları taslak sürüme yükler ve hepsi doğrulanınca yayımlar. Sürümü siteden açmanız gerekmez; açtıysanız dosyaları hazır olana kadar taslağa alınır, elle yazdığınız notlar korunur. Not dosyası eksikse yayın durur. Yayımlanmış sürümün dosyaları değiştirilmez; düzeltme için yeni numara verin.
+
+### Güncellemeleri imzalamak
+
+Uygulama indirdiği arşivi GitHub'ın bildirdiği SHA-256 özetiyle karşılaştırır. Bu, GitHub hesabını ele geçiren birine karşı korumaz. Depo sahibi isterse güncellemeleri ayrı bir anahtarla da imzalayabilir. Kendi Mac'inizde bir kez:
+
+```sh
+./scripts/make-update-key.sh
+```
+
+Betik bir Ed25519 anahtarı üretir, gizli yarısını deponun `UPDATE_SIGNING_KEY` sırrına kaydeder (`gh` yoksa elle nasıl ekleneceğini yazar) ve kaynağa yalnızca açık yarısını koyar. Bu değişikliği içeren sürümden sonra uygulama, imzası tutmayan hiçbir güncellemeyi kurmaz. Gizli anahtarı çevrimdışı yedekleyin: kaybolursa kurulu uygulamalar bir daha kendiliğinden güncellenemez.
 
 Modüller, kayıt biçimi ve tasarım kararları: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
