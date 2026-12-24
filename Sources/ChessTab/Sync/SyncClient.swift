@@ -33,6 +33,8 @@ import Observation
     @ObservationIgnored private let store: GameStore
     @ObservationIgnored private let keyFile: SyncKeyFile
     @ObservationIgnored private let server: URL
+    /// Röle, uykudan kalan eski bağlantımızı bununla tanır ve ikinci Mac sanmaz. Her açılışta rastgeledir.
+    @ObservationIgnored private let connection = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     @ObservationIgnored private var crypto: SyncCrypto?
     @ObservationIgnored private var socket: SyncSocket?
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -124,7 +126,8 @@ import Observation
         retry?.cancel()
         retry = nil
         status = .connecting
-        socket = SyncSocket(url: server.appendingPathComponent(crypto.room)) { [weak self] event in self?.handle(event) }
+        let url = server.appendingPathComponent(crypto.room).appending(queryItems: [URLQueryItem(name: "id", value: connection)])
+        socket = SyncSocket(url: url) { [weak self] event in self?.handle(event) }
     }
 
     private func dropConnection() {

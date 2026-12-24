@@ -52,9 +52,13 @@ import Observation
         let book = file.load()
         nick = book.nick
         for record in book.tables {
-            guard let session = DuelSession(record: record, settings: settings) else { continue }
-            // Dağılmış yabancı masaları birikmesin.
-            if session.kind == .stranger, session.isRivalGone || session.isWaitingForRival { continue }
+            guard let session = DuelSession(record: record, settings: settings), !session.isDone else { continue }
+            if session.kind == .stranger {
+                // Dağılmış yabancı masaları birikmesin.
+                if session.isRivalGone || (session.isWaitingForRival && session.problem != nil) { continue }
+                // Rakip gelmeden kapanmıştık. Kalktığımız bildirilir ki geç gelen boş masada beklemesin.
+                if session.isWaitingForRival, !session.hasLeft { session.leave() }
+            }
             add(session)
         }
         save()
@@ -107,15 +111,15 @@ import Observation
     func join(_ text: String) throws -> String {
         let code = try FriendCode(parsing: text)
         if let link = links.first(where: { $0.session.code == code && !$0.session.hasLeft }) {
-            guard !link.session.isWaitingForRival else { throw JoinError.ownInvitation }
+            guard link.session.isGuest || !link.session.isWaitingForRival else { throw JoinError.ownInvitation }
             return link.id
         }
-        return try open(code, kind: .friend)
+        return try open(code, kind: .friend, isGuest: true)
     }
 
-    private func open(_ code: FriendCode, kind: DuelKind) throws -> String {
-        guard links.count < Self.maxTables else { throw JoinError.tooMany }
-        let link = add(DuelSession(code: code, kind: kind, nick: nick, settings: settings))
+    private func open(_ code: FriendCode, kind: DuelKind, isGuest: Bool = false) throws -> String {
+        guard tables.count < Self.maxTables else { throw JoinError.tooMany }
+        let link = add(DuelSession(code: code, kind: kind, nick: nick, isGuest: isGuest, settings: settings))
         save()
         watchEnvironment()
         link.connect()
@@ -127,7 +131,7 @@ import Observation
         session.onChange = { [weak self, weak link] in
             guard let self, let link else { return }
             self.save()
-            if link.session.hasLeft, link.session.isSettled {
+            if link.session.isDone {
                 // Oturum hâlâ iletiyi işliyor; silme bir tur sonra.
                 Task { @MainActor [weak self] in self?.delete(link) }
             }
@@ -168,7 +172,7 @@ import Observation
 
     func startSearch() {
         guard search != .searching else { return }
-        guard links.count < Self.maxTables else {
+        guard tables.count < Self.maxTables else {
             search = .failed(JoinError.tooMany.localizedDescription)
             return
         }
@@ -220,11 +224,15 @@ import Observation
             let id = try open(code, kind: .stranger)
             onMatch?(id)
             Task { [weak self] in
-                try? await Task.sleep(for: .seconds(20))
-                guard let self, let link = self.table(id), link.session.isWaitingForRival else { return }
-                // Karşı taraf bu arada vazgeçmiş.
-                self.delete(link)
-                self.startSearch()
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard let session = self?.table(id)?.session else { return }
+                    if session.problem != nil { break }
+                    if !session.isWaitingForRival { return }
+                }
+                // Karşı taraf bu arada vazgeçmiş. Kalktığımız bildirilir; geç gelirse masanın kapandığını görür.
+                self?.leave(id)
+                self?.startSearch()
             }
         } catch {
             search = .failed(error.localizedDescription)

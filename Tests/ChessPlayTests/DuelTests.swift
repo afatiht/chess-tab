@@ -140,9 +140,10 @@ final class DuelStateTests: XCTestCase {
         XCTAssertFalse(ok(table(["e2e4"]), "aaaa"))
         XCTAssertFalse(ok(table(["d2d4", "e7e5"]), "aaaa"))
         XCTAssertFalse(ok(DuelState(), "aaaa"))
-        XCTAssertTrue(table(["e2e4"]).isEarlier(than: s))
-        XCTAssertFalse(table(["d2d4"]).isEarlier(than: s))
-        XCTAssertFalse(s.isEarlier(than: s))
+        // Geride kalmış kopya bizimkiyle birleşir, başka bir oyun birleşmez.
+        XCTAssertEqual(s.merged(with: table(["e2e4"]), me: "aaaa", mine: [], yields: false, at: 5), s)
+        XCTAssertNil(s.merged(with: table(["d2d4"]), me: "aaaa", mine: [], yields: false, at: 5))
+        XCTAssertNil(s.merged(with: table(["d2d4"]), me: "aaaa", mine: [], yields: true, at: 5))
         var forged = s
         forged.game?.declared = .checkmate(winner: .black)
         XCTAssertFalse(ok(forged, "aaaa"))
@@ -347,6 +348,144 @@ final class DuelStateTests: XCTestCase {
         XCTAssertNotNil(white.session.problem)
         XCTAssertTrue(white.session.store.game.moves.isEmpty)
         XCTAssertFalse(white.session.store.canDrag(from: Square("e2")!))
+    }
+
+    /// Karşı taraf bizim adımıza hiçbir şey yapamaz, skoru değiştiremez.
+    func testForgeriesStopTheGame() async throws {
+        typealias Forgery = (_ state: inout DuelState, _ me: String, _ rival: String) -> Void
+        let running: [(String, Forgery)] = [
+            ("öneri", { s, me, _ in s.game?.drawOffer = me; s.game?.offeredAt[me] = 2 }),
+            ("anlaşma", { s, _, _ in s.game?.declared = .draw(.agreement); s.draws = 1 }),
+            ("terk", { s, me, _ in s = s.applying(.resign(game: 1), by: me)! }),
+            ("hamle", { s, me, _ in s = s.applying(.move(game: 1, ply: 2, uci: "g1f3"), by: me)! }),
+            ("laf", { s, me, _ in s = s.applying(.say(DuelRemark(line: 7, serial: 1)), by: me)! }),
+            ("ad", { s, me, _ in s = s.applying(.join(nick: "Kötü Ad", coin: false, at: 0), by: me)! }),
+            ("kalkma", { s, me, _ in s = s.applying(.leave, by: me)! }),
+            ("skor", { s, _, rival in s.wins[rival] = 3 }),
+            ("renk", { s, _, rival in s.game?.white = rival }),
+            ("başlangıç", { s, _, _ in s.game?.startedAt += 1 }),
+        ]
+        let ended: [(String, Forgery)] = [
+            ("rövanş", { s, me, _ in s.rematch = me }),
+            ("yeni oyun", { s, me, rival in s = s.applying(.rematch(after: 1, at: 9), by: me)!.applying(.rematch(after: 1, at: 9), by: rival)! }),
+            ("sonuç", { s, _, _ in s.game?.declared = nil; s.wins = [:] }),
+            ("bitmiş skor", { s, _, rival in s.wins[rival] = 1 }),
+            ("beraberlik", { s, _, _ in s.draws = 1 }),
+        ]
+        for (name, forge) in running + ended {
+            for isReseeded in [false, true] {
+                let (relay, a, b) = pair()
+                let (white, black) = ordered(a, b)
+                play(white, "e2e4"); play(black, "e7e5")
+                if ended.contains(where: { $0.0 == name }) { black.session.resign(); black.flush() }
+                var state = try XCTUnwrap(relay.state())
+                forge(&state, white.session.me, black.session.me)
+                // Oda silinip bizce yeniden kurulduysa sonuç ayrılabilir; geri kalanı yine uydurulamaz.
+                if isReseeded {
+                    if ["terk", "sonuç", "skor", "bitmiş skor", "beraberlik", "anlaşma"].contains(name) { continue }
+                    white.session.received(rev: 0, payload: nil)
+                }
+                let before = white.session.state
+                white.session.received(rev: 90, payload: state)
+                if white.session.problem == nil {
+                    // Birleştirme uydurmayı atıp bizimkini korumuş olabilir.
+                    XCTAssertEqual(white.session.state, before, "\(name), \(isReseeded)")
+                }
+            }
+        }
+    }
+
+    /// İlk gördüğümüz halde bizim adımıza oynanmış oyun olamaz.
+    func testForgedFirstStateStops() async throws {
+        for coin in [false, true] {
+            let relay = Relay(), code = FriendCode()
+            let a = Client(relay, DuelSession(code: code, kind: .friend, nick: "Ali", settings: settings))
+            a.connect()
+            let b = DuelSession(code: code, kind: .friend, nick: "Bora", settings: settings)
+            var state = try XCTUnwrap(relay.state()?.applying(.join(nick: "Bora", coin: coin, at: 5), by: b.me))
+            let white = state.game?.white == b.me ? b.me : a.session.me, black = white == b.me ? a.session.me : b.me
+            for (ply, uci) in ["f2f3", "e7e5", "g2g4", "d8h4"].enumerated() {
+                state = try XCTUnwrap(state.applying(.move(game: 1, ply: ply, uci: uci), by: ply % 2 == 0 ? white : black))
+            }
+            b.received(rev: 7, payload: state)
+            XCTAssertNotNil(b.problem)
+            XCTAssertEqual(b.gamesPlayed, 0)
+        }
+    }
+
+    /// Rakip rövanşı önce istedi, biz kabul ettik, onayımız kayboldu: 1.3.0 bu masayı kalıcı olarak durduruyordu.
+    func testRematchAcceptedWithLostAck() async throws {
+        let (_, a, b) = pair()
+        let (white, black) = ordered(a, b)
+        play(white, "e2e4")
+        black.session.resign(); black.flush()
+        black.session.askRematch(); black.flush()
+        white.losesAcks = true
+        white.session.askRematch(); white.flush()
+        XCTAssertFalse(white.isOnline)
+        play(black, "d2d4")
+        // Takılmış masanın diskteki kaydı da güncellemeden sonra kurtulur.
+        let saved = try JSONDecoder().decode(DuelRecord.self, from: JSONEncoder().encode(white.session.record))
+        let again = try XCTUnwrap(DuelSession(record: saved, settings: settings))
+        for session in [white.session, again] {
+            session.received(rev: 50, payload: black.session.state)
+            XCTAssertNil(session.problem)
+            XCTAssertEqual(session.state, black.session.state)
+            XCTAssertTrue(session.isMyTurn)
+        }
+    }
+
+    func testGuestAndOldRecords() async throws {
+        let code = FriendCode()
+        let guest = DuelSession(code: code, kind: .friend, nick: "Bora", isGuest: true, settings: settings)
+        XCTAssertTrue(guest.isGuest)
+        XCTAssertTrue(try XCTUnwrap(DuelSession(record: guest.record, settings: settings)).isGuest)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(guest.record)) as? [String: Any])
+        json["isGuest"] = nil
+        json["isReseeded"] = nil
+        let old = try JSONDecoder().decode(DuelRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertFalse(try XCTUnwrap(DuelSession(record: old, settings: settings)).isGuest)
+    }
+
+    /// Eşleşip hiç gelmeyen rakip: masadan kalkarız, sonradan gelen boş masada beklemez.
+    func testLateStrangerIsTurnedAway() async {
+        let relay = Relay(), code = FriendCode()
+        let a = Client(relay, DuelSession(code: code, kind: .stranger, nick: "Ali", settings: settings))
+        a.connect()
+        a.session.leave(); a.flush()
+        XCTAssertTrue(a.session.isDone)
+        let b = Client(relay, DuelSession(code: code, kind: .stranger, nick: "Bora", settings: settings))
+        b.connect()
+        XCTAssertNotNil(b.session.problem)
+        // Hiç bağlanamadan kalkan masa da biter.
+        let c = Client(Relay(), DuelSession(code: code, kind: .stranger, nick: "Can", settings: settings))
+        c.session.leave()
+        c.connect()
+        XCTAssertTrue(c.session.isDone)
+    }
+
+    /// İki taraf aynı anda kalkarsa ikisi de masasını silebilir.
+    func testBothLeaveAtOnce() async {
+        let (_, a, b) = pair()
+        a.drop(); b.drop()
+        a.session.leave(); b.session.leave()
+        XCTAssertFalse(a.session.isDone || b.session.isDone)
+        a.connect(); b.connect()
+        XCTAssertTrue(a.session.isDone && b.session.isDone)
+    }
+
+    /// Davet rölede silindikten sonra arkadaş gelirse masayı o kurar, biz yanına otururuz.
+    func testInvitationOutlivesItsRoom() async {
+        let relay = Relay(), code = FriendCode()
+        let a = Client(relay, DuelSession(code: code, kind: .friend, nick: "Ali", settings: settings))
+        a.connect(); a.drop()
+        relay.rev = 0; relay.blob = nil
+        let b = Client(relay, DuelSession(code: code, kind: .friend, nick: "Bora", settings: settings))
+        b.connect()
+        a.connect()
+        XCTAssertNil(a.session.problem)
+        XCTAssertNotNil(a.session.state.game)
+        XCTAssertEqual(a.session.state, b.session.state)
     }
 
     func testExpiredRoomIsRestored() async {

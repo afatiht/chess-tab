@@ -18,6 +18,9 @@ import Observation
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var recentPuts: [Date] = []
     @ObservationIgnored private var isPaused = false
+    /// Röle, uykudan ya da ağ değişiminden kalan eski bağlantımızı bununla tanıyıp kapatır; onu rakip sanmayız.
+    /// Her açılışta ve her masada rastgeledir.
+    @ObservationIgnored private let connection = UUID().uuidString.replacingOccurrences(of: "-", with: "")
 
     /// `server` nil: ağa hiç dokunmaz (ekran görüntüleri).
     init(session: DuelSession, server: URL?) {
@@ -33,9 +36,9 @@ import Observation
         retry?.cancel()
         retry = nil
         status = .connecting
-        socket = SyncSocket(url: server.appendingPathComponent("rooms").appendingPathComponent(crypto.room)) { [weak self] event in
-            self?.handle(event)
-        }
+        let url = server.appendingPathComponent("rooms").appendingPathComponent(crypto.room)
+            .appending(queryItems: [URLQueryItem(name: "id", value: connection)])
+        socket = SyncSocket(url: url) { [weak self] event in self?.handle(event) }
     }
 
     func disconnect() {

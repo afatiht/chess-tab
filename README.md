@@ -86,7 +86,7 @@ Taşı sürükleyin ya da önce taşa, sonra gideceği kareye tıklayın. Rakip 
 
 - **Takma ad.** İlk açılışta rastgele bir ad gelir ("Uykusuz Vezir" gibi). **Başka ad ver** ile yenisini isteyin ya da kendiniz yazın.
 - **Arkadaşınızla.** **Arkadaş çağır** bir davet kodu oluşturur; daveti kopyalayıp gönderin. Arkadaşınız **Kodum var** deyip yapıştırınca masa kurulur. Her arkadaşlığın kodu ayrıdır ve ilk giren kişi oturur. Masa kalıcıdır: kapatıp açsanız da oyun, rövanşlar ve skor sürer.
-- **Tanımadığınız biriyle.** **Rakip bul**, o an arayan başka biriyle eşleştirir. Bekleyen kimse yoksa arama beş dakika sonra durur.
+- **Tanımadığınız biriyle.** **Rakip bul**, o an arayan başka biriyle eşleştirir. Bekleyen kimse yoksa arama beş dakika sonra durur. Eşleştiğiniz kişi 20 saniyede masaya gelmezse masadan kalkılır ve arama sürer.
 
 Rakibiniz çevrimdışıyken de oynayabilirsiniz; hamleniz, ikiniz de ChessTab'ı açtığınızda ulaşır. Hamle gelince ses çalar ve haberi menü çubuğunda görünür. Masada serbest yazı yoktur, yalnızca hazır sözler vardır.
 
@@ -96,7 +96,7 @@ Rakibiniz çevrimdışıyken de oynayabilirsiniz; hamleniz, ikiniz de ChessTab'�
 - Tanımadığınız rakiplere, elle yazdığınız ad yerine uygulamanın ürettiği bir ad gösterilir.
 - Süre (satranç saati) yoktur, gerçek rakiplerle oyunlar puanınızı değiştirmez ve rakibin bilgisayar yardımı alması engellenemez.
 - Masalar Mac'e özeldir; senkron açık olsa da diğer Mac'inize taşınmaz. Kodlar yalnızca sizin okuyabildiğiniz `friends.json` dosyasında durur.
-- Rölede 180 gün değişmeyen masa silinir; oyun iki Mac'te kayıtlı olduğundan sonraki bağlantıda yeniden kurulur.
+- Röle oyunun yalnızca son halini tutar; barındırma sağlayıcısının yedeklerinde eski haller 30 güne kadar kalabilir. 180 gün değişmeyen masa silinir; oyun iki Mac'te kayıtlı olduğundan sonraki bağlantıda yeniden kurulur.
 
 ## Bilgisayarlar arası senkron
 
@@ -113,8 +113,8 @@ Hesap açılmaz, ücret ödenmez. İki Mac de açıkken hamle, geri alma ve yeni
 
 - Senkron açıkken uygulama `chesstab-sync.afatiht.workers.dev` adresindeki röleye şifreli bir bağlantı (WebSocket) kurar ve açık tutar. Senkron kapalıyken ve gerçek rakiplerle masanız yokken bu adrese hiç bağlanmaz.
 - Oyun ve defter Mac'inizden çıkmadan AES-256-GCM ile şifrelenir. Şifreleme anahtarı röleye gönderilmez; röle içeriği okuyamaz.
-- Röle şunları görür: anahtardan türetilen rastgele görünümlü oda kimliği, IP adresiniz, bağlantı zamanları, verinin boyutu ve o an kaç Mac'in bağlı olduğu.
-- Rölede yalnızca son şifreli kopya tutulur; 180 gün boyunca değişmezse silinir. Senkronu kapatmak bu kopyayı hemen silmez.
+- Röle şunları görür: anahtardan türetilen rastgele görünümlü oda kimliği, IP adresiniz, bağlantı zamanları, verinin boyutu ve o an kaç Mac'in bağlı olduğu. Ayrıca her açılışta değişen rastgele bir bağlantı numarası gönderilir; eski bağlantınız başka bir Mac ya da rakibiniz sanılmasın diye kullanılır.
+- Rölede yalnızca son şifreli kopya tutulur; 180 gün boyunca değişmezse silinir. Barındırma sağlayıcısı (Cloudflare) eski şifreli kopyaları yedek olarak 30 güne kadar saklayabilir. Senkronu kapatmak bu kopyaları hemen silmez.
 - Şifreli verinin içinde adınız ya da bilgisayarınızın adı yoktur; Mac'leri ayırt etmek için yalnızca rastgele bir cihaz numarası bulunur.
 
 Rölenin kaynağı: [sync-server/worker.js](sync-server/worker.js)
@@ -138,6 +138,8 @@ swift run ChessTab                 # paketlemeden çalıştırır (yalnızca mac
 `swift run` ile çalışan kopya kurulu uygulamanın oyununa dokunmaz; kayıtlarını `~/Library/Application Support/ChessTab-gelistirme` klasöründe tutar.
 
 Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest`, iki oyuncuyu gerçek röle üzerinden aynı masaya oturtmak için `--duel-selftest`, temaların yazı karşıtlığını denetlemek için `--contrast-check` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
+
+Rölenin testleri yerelde çalışır, canlı röleye bağlanmaz (Node 22 gerekir): `cd sync-server && npm ci && npm test`.
 
 ### Yeni sürüm yayımlamak
 

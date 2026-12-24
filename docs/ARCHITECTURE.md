@@ -38,6 +38,12 @@ Paketlenmeden (`swift run`) çalışan kopyada tek kopya koruması yoktur; kurul
 ## Senkron
 Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başına tek şifreli yük ve artan bir `rev` tutar, `base` tutmayan yazmayı geri çevirir. Bütün karar istemcidedir.
 
+- **Sınırlar.** Kimlik denetimi olmadığından kota korunur: bağlantılar ağ başına (IPv6'da /64), iletiler soket başına, yazmalar oda başına sayılır. Odanın hızını aşan yazma reddedilmez, sırası gelene dek bekletilir; dürüst istemci yalnız onayı geç görür. Günlük kotası dolan oda kapanır ve yeniden bağlanan 429 alır.
+- **Tek satır.** Sayaçlar yükle aynı satırdadır; silme alarmı günde en çok bir kez ileri alınır. Böylece bir hamle bir satır yazmasıdır.
+- **Ölü bağlantılar.** 100 saniye sesi çıkmayan soket kapatılır ve sayılmaz. İstemci `?id=` ile rastgele bir kimlik verirse eski bağlantısı kapatılır, `peers` farklı kimlikleri sayar. Denetim bağlanma, kopma ve yazmada yapılır, kendi zamanlayıcısı yoktur.
+- **Silinme.** 180 gün yazılmayan oda silinir. `rev` baştan başlayacağından bağlı kalanlar da kapatılır.
+- **Sınama.** `cd sync-server && npm test` röleyi workerd içinde yerelde çalıştırır.
+
 | Dosya | İş |
 |---|---|
 | `ChessPlay/SyncCore.swift` | `SyncKey`, anahtar dosyası, `SyncGame`, `SyncPayload`, `SyncMerge`, röle iletileri |
@@ -59,11 +65,14 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 
 - **Masa = oda.** Senkronla aynı röle ve ileti biçimi kullanılır. Davet kodu 80 rastgele bittir (`KAHVE-` + 20 harf, son dördü denetim); oda kimliği ve AES-GCM anahtarı ondan ayrı bir HKDF tuzuyla (`ChessTab arkadaş v1`) türetilir.
 - **Ortak hal + bekleyen eylemler.** Görünen hal, röledeki son `DuelState` üstüne onaylanmamış `DuelAction`ların uygulanmışıdır. `conflict` gelince eylemler yeni halin üstüne yeniden uygulanır. Her eylem oyun ve hamle numarası taşıdığından ikinci kez uygulanamaz; onayı yolda kaybolan yazma da zararsızdır.
-- **Denetim.** Uzaktan gelen her hal `isPlausible` ile sınanır: rakip bizim adımıza oynayamaz, terk edemez, beraberliği kabul edemez, geçmişi değiştiremez. Uymayan hal masayı durdurur. Kendi geçmişimizin eski bir kopyası gelirse (silinen oda) bizimki yeniden yazılır.
+- **Sağlamlık.** Yük önce `isSound`dan geçer: bütün sayılar `DuelLimits` içinde, sözlük anahtarları oturanların kimliği, hamleler yasal olmalıdır. Sayaçlar taşmada uçta kalır. Diskteki kaydı bozuk olan masa sorunu söyler, kalkılabilir.
+- **Denetim.** Yazmamız hep bilinen hal + bekleyen bütün eylemlerdir. Bu yüzden dürüst bir hal, bilinen hal + eylemlerimizin ilk n tanesinden yalnız rakibin eylemleriyle doğmuş olmalıdır; `origin` bu n'yi arar. Rakip bizim adımıza oynayamaz, konuşamaz, öneremez, kabul edemez, terk edemez, skoru değiştiremez. Onayı kaybolmuş eylemlerimiz ise (rövanş dahil) kendiliğinden tanınır. Uymayan hal masayı durdurur.
+- **Silinen oda.** Masayı geride kalmış rakip yeniden kurduysa iki kopya `merged` ile birleşir: bizim payımız ve biten oyunlar bizdeki gibi kalır, rakipten yalnız kendi adına yapabildikleri alınır. Odayı biz kurduysak (`isReseeded`) geride kalan biz olabiliriz; rakibin ilk yazmasında oyunun sonucunda ve skorunda bir oyunluk fark kabul edilir.
+- **Benzetim.** `DuelSimulationTests` iki dürüst oyuncuyu gecikme, kayıp onay, yeniden açılış ve silinen odayla rastgele oynatır; hiçbir masanın durmadığını, tahtaların ve skorun eşitlendiğini sınar. Denetime dokununca çalıştırın.
 - **Tahta.** Her masanın `GameStore(duel:)` ile kurulan ayrı bir deposu vardır: motor, koç, ipucu, geri alma, defter ve kayıt kapalıdır. Ana oyun ve senkron bundan etkilenmez.
-- **Salon.** `Lobby` Durable Object bekleyen iki oyuncuya aynı rastgele kodu verir ve bir şey saklamaz. Bu masaların anahtarını sunucu bir an için bilir. 20 saniyede gelmeyen rakibin masası bozulur, arama sürer.
+- **Salon.** `Lobby` Durable Object bekleyen iki oyuncuya aynı rastgele kodu verir ve bir şey saklamaz. Bu masaların anahtarını sunucu bir an için bilir. 20 saniyede gelmeyen rakibin masasından `leave` ile kalkılır ve arama sürer; geç gelen masanın kapandığını görüp yeniden arar.
 - **Adlar.** `Nickname` üretir ve temizler. Yabancının elle yazdığı ad gösterilmez, kimliğinden türetilen üretilmiş bir ad geçer. Aynı nedenle masada serbest yazı yoktur, `DuelRemark` hazır sözleri vardır.
-- **Kayıt.** `friends.json` (0600). Kalkılan masa, haberi röleye ulaşana dek listede görünmeden bekler.
+- **Kayıt.** `friends.json` (0600). Kalkılan masa, haberi röleye ulaşana dek listede görünmeden bekler; rakip de kalktıysa hemen silinir. `isGuest`, davetin bizim olmadığını söyler.
 
 ## Güncelleme
 Tek sürüm kaynağı kökteki `VERSION` dosyasıdır.

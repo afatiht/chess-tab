@@ -14,7 +14,6 @@ import SwiftUI
     @State private var card: DuelCardState
     @State private var celebrations = 0
     @State private var isLeaving = false
-    @FocusState private var hasFocus: Bool
     @Environment(\.boardTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,12 +41,9 @@ import SwiftUI
             if hasBoard { table } else { waiting }
         }
         .overlay { CelebrationView(trigger: celebrations).allowsHitTesting(false) }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($hasFocus)
+        // Odak tahtadadır; tahtanın almadığı ←/→ buraya kadar gelir ve geçmişte dolaşır.
         .onKeyPress(.leftArrow) { store.stepBack(); return .handled }
         .onKeyPress(.rightArrow) { store.stepForward(); return .handled }
-        .onAppear { hasFocus = true }
         .onChange(of: panel.isVisible, initial: true) { _, visible in session.isWatched = visible }
         .onDisappear { session.isWatched = false }
         .onChange(of: store.lastEvent?.id) { _, _ in
@@ -146,9 +142,8 @@ import SwiftUI
                 }
             } else if let problem = session.problem {
                 status(problem, isWarning: true)
-            } else if let remark = session.remark {
-                SpeechBubble(text: remark).id(remark).transition(.opacity)
             } else if session.hasDrawOffer, store.isLive {
+                // Laf öneriyi örtmesin: hamle yapmak öneriyi geri çevirir.
                 HStack(spacing: Gap.s) {
                     status("\(session.rivalNick ?? "Rakibin") beraberlik öneriyor.")
                     Button("Oynayalım") { session.answerDraw(accept: false) }
@@ -156,6 +151,8 @@ import SwiftUI
                     Button("Kabul") { session.answerDraw(accept: true) }
                         .buttonStyle(CompactButtonStyle(prominent: true)).frame(width: 66)
                 }
+            } else if let remark = session.remark {
+                SpeechBubble(text: remark).id(remark).transition(.opacity)
             } else {
                 status(statusText)
             }
@@ -167,7 +164,8 @@ import SwiftUI
 
     private var leavingText: String {
         if session.isRunning, !store.game.moves.isEmpty { return "Süren oyunu terk etmiş sayılırsın. Kalkıyor musun?" }
-        return session.isWaitingForRival ? "Davet kodu geçersiz olur. Vazgeçiyor musun?" : "Masa ve skor silinir. Kalkıyor musun?"
+        if session.problem != nil || !session.isWaitingForRival { return "Masa ve skor silinir. Kalkıyor musun?" }
+        return session.isGuest || session.kind == .stranger ? "Masa listenden silinir. Vazgeçiyor musun?" : "Davet kodu geçersiz olur. Vazgeçiyor musun?"
     }
 
     private func status(_ text: String, isWarning: Bool = false) -> some View {
@@ -201,15 +199,22 @@ import SwiftUI
     private var waiting: some View {
         VStack(spacing: Gap.l) {
             Spacer(minLength: 0)
-            TeaGlassView(isBrewing: true, size: 64)
-                .frame(width: 64, height: 72)
-                .accessibilityHidden(true)
-            if session.kind == .friend {
-                Text(verbatim: "Masan hazır, arkadaşını çağır")
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
-                    .foregroundStyle(theme.text)
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
+            if session.problem == nil {
+                WaitingGlass(size: 64, isVisible: panel.isVisible)
+                    .frame(width: 64, height: 72)
+            }
+            Text(verbatim: waitingTitle)
+                .font(.system(size: 20, weight: .semibold, design: .serif))
+                .foregroundStyle(theme.text)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            if session.problem != nil || session.kind == .stranger {
+                EmptyView()
+            } else if session.isGuest {
+                DuelNote(link.status == .online
+                    ? "Masaya oturdun; arkadaşının daveti henüz ulaşmamış. O bağlanınca oyun kendiliğinden başlar. Paneli kapatabilirsin, menü çubuğunda haber verilir."
+                    : "Bağlantı kurulunca masaya oturacaksın. Kodu yeniden girmen gerekmez.")
+            } else {
                 Text(verbatim: session.code.text)
                     .font(.system(size: 15, weight: .medium, design: .monospaced))
                     .foregroundStyle(theme.text)
@@ -225,17 +230,20 @@ import SwiftUI
                     CopyButton(title: "Yalnız kodu") { session.code.text }
                 }
                 DuelNote("Bu kod yalnız bir arkadaşın içindir ve ilk giren oturur. Paneli kapatabilirsin; arkadaşın gelince menü çubuğunda haber verilir.")
-            } else {
-                Text(verbatim: "Rakibin masaya geliyor…")
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
-                    .foregroundStyle(theme.text)
             }
             Spacer(minLength: 0)
-            Button("Vazgeç") { isLeaving = true }
+            Button(session.problem == nil ? "Vazgeç" : "Masadan kalk") { isLeaving = true }
                 .buttonStyle(CompactButtonStyle())
         }
         .padding(.horizontal, Gap.s)
         .frame(maxHeight: .infinity)
+    }
+
+    private var waitingTitle: String {
+        if session.problem != nil { return "Bu masada oynanamıyor" }
+        if session.kind == .stranger { return "Rakibin masaya geliyor…" }
+        guard session.isGuest else { return "Masan hazır, arkadaşını çağır" }
+        return link.status == .online ? "Arkadaşın bekleniyor" : "Masaya bağlanılıyor…"
     }
 
     // MARK: Tahta
@@ -244,7 +252,7 @@ import SwiftUI
         CapturedPieces(store: store, setID: settings.pieceSetID, color: store.bottomColor.opposite)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: PanelMetrics.captured)
-        BoardView(store: store, settings: settings, size: boardSize)
+        BoardView(store: store, settings: settings, size: boardSize, takesFocus: panel.isVisible)
             .frame(width: boardSize, height: boardSize)
             .overlay { resultOverlay }
         CapturedPieces(store: store, setID: settings.pieceSetID, color: store.bottomColor)
