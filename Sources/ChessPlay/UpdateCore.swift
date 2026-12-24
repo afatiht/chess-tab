@@ -51,26 +51,34 @@ public struct UpdateRelease: Equatable, Sendable {
     public let size: Int
     /// 64 haneli, küçük harfli
     public let sha256: String
+    /// Yayıncı imzasının adresi; imza istenmiyorsa nil
+    public let signatureURL: URL?
 }
 
 /// `message` kullanıcıya olduğu gibi gösterilir.
 public struct UpdateError: Error, Equatable, LocalizedError, Sendable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// İndirilen dosya bilinen sürüm bilgisine uymuyor: yeniden denemeden önce bilgi tazelenmeli.
+    public let isMismatch: Bool
+    public init(_ message: String, isMismatch: Bool = false) { self.message = message; self.isMismatch = isMismatch }
     public var errorDescription: String? { message }
 
     public static let noRelease = UpdateError("Yayımlanmış bir sürüm bulunamadı. Henüz sürüm çıkmamış ya da GitHub deposu gizli olabilir.")
     public static let rateLimited = UpdateError("GitHub şu an çok fazla istek aldığını söylüyor. Biraz sonra yeniden dene.")
     public static let unreadable = UpdateError("GitHub’dan gelen sürüm bilgisi okunamadı.")
-    public static let missingAsset = UpdateError("Yeni sürümde indirilebilir ChessTab.zip dosyası yok.")
+    public static let missingAsset = UpdateError("Yeni sürüm hazırlanıyor; dosyası henüz yüklenmedi. Birkaç dakika sonra yeniden dene.")
     public static let untrustedURL = UpdateError("Yeni sürümün indirme adresi GitHub’a ait değil; güvenlik için durduruldu.")
-    public static let missingDigest = UpdateError("Yeni sürümün SHA-256 özeti yok; dosya doğrulanamayacağı için kurulmaz.")
+    public static let missingDigest = UpdateError("Yeni sürüm hazırlanıyor; dosyasının SHA-256 özeti henüz yok. Birkaç dakika sonra yeniden dene.")
+    public static let missingSignature = UpdateError("Yeni sürümün yayıncı imzası yok. Sürüm hazırlanıyor olabilir; imzasız sürüm kurulmaz.")
+    public static let corrupted = UpdateError("İndirilen dosya bozuk ya da değiştirilmiş; kurulmadı. Yeniden dene.", isMismatch: true)
+    public static let badSignature = UpdateError("Yeni sürümün yayıncı imzası tutmuyor; güvenlik için kurulmadı.", isMismatch: true)
 }
 
 public enum UpdateCore {
     public static let latestReleaseURL = URL(string: "https://api.github.com/repos/afatiht/chess-tab/releases/latest")!
     public static let releasesPageURL = URL(string: "https://github.com/afatiht/chess-tab/releases")!
     public static let assetName = "ChessTab.zip"
+    public static let signatureName = "ChessTab.zip.sig"
     public static let maximumSize = 200_000_000
     public static let checkInterval: TimeInterval = 24 * 60 * 60
 
@@ -90,8 +98,12 @@ public enum UpdateCore {
         enum CodingKeys: String, CodingKey { case body, draft, prerelease, assets, tagName = "tag_name", htmlURL = "html_url" }
     }
 
+    /// Uygulamaya bir yayıncı anahtarı gömülü; imzasız sürüm kurulmaz.
+    public static var requiresSignature: Bool { !UpdateKey.publicKey.isEmpty }
+
     /// GitHub yanıtını değerlendirir. Kurulu sürümden yenisi yoksa nil; yenisi var ama güvenle kurulamıyorsa hata.
-    public static func newerRelease(status: Int, data: Data, than current: AppVersion) throws -> UpdateRelease? {
+    public static func newerRelease(status: Int, data: Data, than current: AppVersion,
+                                    signed: Bool = UpdateCore.requiresSignature) throws -> UpdateRelease? {
         switch status {
         case 200: break
         case 404: throw UpdateError.noRelease
@@ -106,9 +118,33 @@ public enum UpdateCore {
               (1...maximumSize).contains(asset.size) else { throw UpdateError.missingAsset }
         guard let url = trustedURL(asset.browserDownloadURL) else { throw UpdateError.untrustedURL }
         guard let sha = sha256(fromDigest: asset.digest) else { throw UpdateError.missingDigest }
+        var signatureURL: URL?
+        if signed {
+            guard let file = payload.assets.first(where: { $0.name == signatureName }) else { throw UpdateError.missingSignature }
+            guard let address = trustedURL(file.browserDownloadURL) else { throw UpdateError.untrustedURL }
+            signatureURL = address
+        }
         return UpdateRelease(version: version, notes: shortNotes(payload.body ?? ""),
                              pageURL: payload.htmlURL.flatMap(trustedURL) ?? releasesPageURL,
-                             downloadURL: url, size: asset.size, sha256: sha)
+                             downloadURL: url, size: asset.size, sha256: sha, signatureURL: signatureURL)
+    }
+
+    /// Gömülü açık anahtarın 32 baytı; anahtar yoksa nil. Bozuk anahtar denetimi atlatmaz, hata verir.
+    public static func publicKey() throws -> Data? { try publicKey(from: UpdateKey.publicKey) }
+
+    static func publicKey(from text: String) throws -> Data? {
+        if text.isEmpty { return nil }
+        guard let key = Data(base64Encoded: text), key.count == 32 else {
+            throw UpdateError("Uygulamadaki yayıncı anahtarı okunamadı; güncelleme kurulmaz.")
+        }
+        return key
+    }
+
+    /// `ChessTab.zip.sig` içeriği: 64 baytlık Ed25519 imzasının base64 yazımı
+    public static func signature(from file: Data) throws -> Data {
+        let text = String(decoding: file.prefix(1024), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let signature = Data(base64Encoded: text), signature.count == 64 else { throw UpdateError.badSignature }
+        return signature
     }
 
     /// Yalnızca https://github.com/… adresleri
@@ -134,11 +170,11 @@ public enum UpdateCore {
     /// İndirilen paketin Info.plist'i beklenenle uyuşmuyorsa hata verir.
     public static func validate(info: [String: Any], bundleID: String, release: AppVersion, current: AppVersion, system: AppVersion) throws {
         guard info["CFBundleIdentifier"] as? String == bundleID else {
-            throw UpdateError("İndirilen paket ChessTab’a ait değil; kurulmadı.")
+            throw UpdateError("İndirilen paket ChessTab’a ait değil; kurulmadı.", isMismatch: true)
         }
         guard let version = (info["CFBundleShortVersionString"] as? String).flatMap(AppVersion.init),
               version == release, version > current else {
-            throw UpdateError("İndirilen paketin sürümü beklenenden farklı; kurulmadı.")
+            throw UpdateError("İndirilen paketin sürümü beklenenden farklı; kurulmadı.", isMismatch: true)
         }
         if let needed = (info["LSMinimumSystemVersion"] as? String).flatMap(AppVersion.init), needed > system {
             throw UpdateError("Bu sürüm macOS \(needed.components.map(String.init).joined(separator: ".")) ya da yenisini gerektiriyor.")
@@ -172,11 +208,76 @@ public enum UpdateCore {
             lines.append(line)
             if lines.count == maxLines { break }
         }
-        let joined = lines.joined(separator: "\n")
-        guard !joined.isEmpty else { return nil }
-        return joined.count <= maxLength ? joined
-            : joined.prefix(maxLength - 1).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+        guard let first = lines.first else { return nil }
+        guard first.count <= maxLength else { return clipped(first, to: maxLength) }
+        // Sığmayan madde yarım bırakılmaz.
+        var result = first
+        for line in lines.dropFirst() {
+            guard result.count + 1 + line.count <= maxLength else { break }
+            result += "\n" + line
+        }
+        return result
     }
+
+    /// Uzun satırı son tam cümlede, o da yoksa sözcük arasında keser.
+    private static func clipped(_ line: String, to length: Int) -> String {
+        let head = line.prefix(length - 1)
+        if let end = head.range(of: #"^.*[.!?…][”")]*(?=\s)"#, options: .regularExpression) {
+            return String(head[..<end.upperBound])
+        }
+        let words = head.lastIndex(of: " ").map { head[..<$0] } ?? head
+        return words.trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+
+    // MARK: Yeniden başlatma
+
+    /// Yeni sürüm birkaç saniye çalışınca kendi numarasını bu anahtara yazar.
+    public static let confirmedKey = "updateConfirmedVersion"
+    /// Yeni sürüm açılamadığı için eskisine dönüldüyse açılamayan sürüm
+    public static let rolledBackKey = "updateRolledBack"
+
+    /// Güncellemeden sonra uygulamayı açan yardımcı betik (/bin/sh).
+    /// Argümanlar: eski süreç, uygulama, yedeği, süreç adı, ayar alanı, yeni sürüm.
+    ///
+    /// Yeni sürüm onay verince yedeği siler. İki denemede de hiç çalışmıyorsa yedeği yerine koyar.
+    /// Uygulama çalışıyor ama onay gelmediyse hiçbir şeye dokunmaz; yedeği sonra uygulamanın kendisi siler.
+    public static let relaunchScript = """
+    pid=$1; app=$2; backup=$3; name=$4; domain=$5; version=$6
+    n=0
+    while /bin/kill -0 "$pid" 2>/dev/null; do
+      n=$((n + 1)); [ "$n" -gt 300 ] && exit 1
+      /bin/sleep 0.2
+    done
+    confirmed() { [ "$(/usr/bin/defaults read "$domain" \(confirmedKey) 2>/dev/null)" = "$version" ]; }
+    alive() { /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x "$name" >/dev/null 2>&1; }
+    launch() {
+      for i in 1 2 3 4 5; do
+        /bin/sleep 0.5
+        /usr/bin/open "$app" && return 0
+      done
+      return 1
+    }
+    for attempt in 1 2; do
+      launch || continue
+      n=0; missing=0
+      while [ "$n" -lt 60 ] && [ "$missing" -lt 20 ]; do
+        /bin/sleep 0.5
+        if confirmed; then /bin/rm -rf "$backup"; exit 0; fi
+        if alive; then missing=0; else missing=$((missing + 1)); fi
+        n=$((n + 1))
+      done
+      if alive; then exit 0; fi
+    done
+    if alive; then exit 0; fi
+    [ -d "$backup" ] || exit 1
+    broken="$(/usr/bin/dirname "$app")/.ChessTab-acilmayan.app"
+    /bin/rm -rf "$broken"
+    if [ -e "$app" ]; then /bin/mv "$app" "$broken" || exit 1; fi
+    if ! /bin/mv "$backup" "$app"; then /bin/mv "$broken" "$app"; exit 1; fi
+    /bin/rm -rf "$broken"
+    /usr/bin/defaults write "$domain" \(rolledBackKey) -string "$version"
+    /usr/bin/open "$app"
+    """
 }
 
 private extension String {
