@@ -1,4 +1,7 @@
-/// Temaların ham renkleri ("RRGGBB"). Yazı renkleri hem zeminde hem kartta en az 4.5:1 karşıtlık verir.
+import ChessCore
+
+/// Temaların ham renkleri ("RRGGBB"). Yazı ve hamle kalitesi renkleri hem zeminde hem kartta en az 4.5:1 karşıtlık verir;
+/// `Contrast` bunu derleme akışında denetler.
 struct BoardPalette: Sendable {
     let id, name: String
     let material: SurfaceMaterial
@@ -9,6 +12,19 @@ struct BoardPalette: Sendable {
     let text, secondaryText: String
     let accent, onAccent: String
     let lastMove, selection, target, check, hint: String
+
+    /// Uyarı yazısı ve kalite rozeti; koyu ve açık temalarda ayrı tonlar
+    static func qualityHex(_ quality: MoveQuality, isDark: Bool) -> String {
+        switch quality {
+        case .brilliant: return isDark ? "4FC3C7" : "0D6E75"
+        case .best: return isDark ? "7CC58A" : "2A703F"
+        case .good: return isDark ? "9DBB8C" : "4D6D39"
+        case .book: return isDark ? "C9A77C" : "815D38"
+        case .inaccuracy: return isDark ? "E6BE4E" : "815F00"
+        case .mistake: return isDark ? "EF9A56" : "9E4D0E"
+        case .blunder: return isDark ? "F07A6C" : "B3281E"
+        }
+    }
 
     static let all: [BoardPalette] = [
         BoardPalette(id: "ceviz", name: "Ceviz", material: .walnut, isDark: true,
