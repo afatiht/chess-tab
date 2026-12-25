@@ -9,7 +9,6 @@ import SwiftUI
     let panel: PanelState
     @Binding var resultCard: ResultCardState
     let navigate: (Screen) -> Void
-    @FocusState private var hasFocus: Bool
 
     var body: some View {
         VStack(spacing: Gap.s) {
@@ -44,17 +43,14 @@ import SwiftUI
             ActionRow(store: store, navigate: navigate)
                 .frame(height: PanelMetrics.actions)
         }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($hasFocus)
+        // Odak tahtadadır; tahtada gezinilmiyorken ←/→ buraya kadar gelir ve geçmişte dolaşır.
         .onKeyPress(.leftArrow) { store.stepBack(); return .handled }
         .onKeyPress(.rightArrow) { store.stepForward(); return .handled }
-        .onAppear { hasFocus = true }
     }
 
     private var boardRow: some View {
         HStack(spacing: Gap.s) {
-            BoardView(store: store, settings: settings, size: CGFloat(settings.boardSize))
+            BoardView(store: store, settings: settings, size: CGFloat(settings.boardSize), takesFocus: panel.isVisible)
                 .frame(width: CGFloat(settings.boardSize), height: CGFloat(settings.boardSize))
                 .overlay { gameOverOverlay }
             if settings.showEvalBar {
@@ -111,7 +107,7 @@ import SwiftUI
     @ViewBuilder private var identity: some View {
         if case .puzzle(let puzzle) = store.mode {
             IdentityLabel(colors: ["D9A441", "8C4A1F"], symbol: "puzzlepiece.fill",
-                          name: DailyPuzzleInfo(stats: store.stats).puzzle.id == puzzle.id ? "Günün bulmacası" : "Bulmaca",
+                          name: DailyPuzzleInfo(store: store).puzzle.id == puzzle.id ? "Günün bulmacası" : "Bulmaca",
                           detail: puzzle.goal, rating: nil)
         } else {
             IdentityLabel(colors: store.opponent.colors, symbol: store.opponent.symbol,
@@ -161,7 +157,7 @@ import SwiftUI
             Button("Yeni oyun…") { navigate(.newGame) }
             Button("Gerçek rakip…") { navigate(.tables) }
             Button("Günün bulmacası") {
-                let puzzle = DailyPuzzleInfo(stats: store.stats).puzzle
+                let puzzle = DailyPuzzleInfo(store: store).puzzle
                 if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
             }
             Button("Defter") { navigate(.stats) }
@@ -264,7 +260,7 @@ import SwiftUI
         case .solving: return "En güçlü hamleyi bul."
         case .wrong: return "Bu değil. Bir daha dene."
         case .solved:
-            let streak = DailyPuzzleInfo(stats: store.stats).streak
+            let streak = DailyPuzzleInfo(store: store).streak
             return streak > 1 ? "Çözdün! \(streak) gündür aralıksız." : "Çözdün! Eline sağlık."
         }
     }
@@ -317,12 +313,16 @@ private struct BubbleShape: Shape {
     var body: some View {
         let pieces = captured
         let lead = store.mode == .match ? materialLead : 0
+        // Koyu temada siyah taşlar zeminde seçilmez; altlarına tahtanın açık karesinden bir şerit konur.
+        let needsStrip = theme.isDark && color == .white && !pieces.isEmpty
         HStack(spacing: Gap.xs) {
             HStack(spacing: -7) {
                 ForEach(Array(pieces.enumerated()), id: \.offset) { item in
                     PieceView(piece: item.element, setID: setID, size: 18)
                 }
             }
+            .padding(.horizontal, needsStrip ? 5 : 0)
+            .background { if needsStrip { Capsule().fill(theme.lightSquare.opacity(0.65)) } }
             if lead > 0 {
                 Text(verbatim: "+\(lead)")
                     .font(.system(size: 11, weight: .semibold))
@@ -578,6 +578,8 @@ private struct BubbleShape: Shape {
         action("Berabere", "equal.circle", help: "Rakibine beraberlik öner") {
             isEnding = false
             store.offerDraw()
+            // Kabulü oyun sonu duyurusu söyler.
+            if store.result == nil, let answer = store.speech { BoardSpeech.announce("Rakibin diyor ki: \(answer)") }
         }
     }
 

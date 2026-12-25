@@ -9,8 +9,53 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  # Aynı commit ikinci bir dala gönderildiğinde başarıyla bitmiş denetim yinelenmez; elle başlatılan her zaman çalışır
+  yineleme:
+    name: Yineleme denetimi
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      gerekli: ${{ steps.bak.outputs.gerekli }}
+    steps:
+      - id: bak
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          onceki=0
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            onceki="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count || echo 0)"
+          fi
+          if [[ "$onceki" =~ ^[1-9] ]]; then
+            echo "::notice::Bu commit daha önce başarıyla denendi"
+            echo "gerekli=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Röleyi yerelde sınar; canlı röleye bağlanmaz ve onu değiştirmez
+  role:
+    name: Röle testleri
+    needs: yineleme
+    if: ${{ !cancelled() && needs.yineleme.outputs.gerekli != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sync-server
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+
   test:
     name: Testler
+    needs: yineleme
+    if: ${{ !cancelled() && needs.yineleme.outputs.gerekli != 'false' }}
     # arm64 makinelerde kapasite sıkıntısı var; paket her iki mimariyi de içerir
     runs-on: macos-15-intel
     timeout-minutes: 25
@@ -25,6 +70,8 @@ jobs:
 
   app:
     name: Uygulama
+    needs: yineleme
+    if: ${{ !cancelled() && needs.yineleme.outputs.gerekli != 'false' }}
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
@@ -37,12 +84,34 @@ jobs:
           ./scripts/build-app.sh
           ./scripts/make-dmg.sh
 
-      - name: Paketi doğrula
+      # Bu makinede ekran kartı yoktur: uygulama çizime kadar gelir. Açık kaldığını Apple silicon işi dener
+      - name: Paketi doğrula ve aç
+        timeout-minutes: 3
         run: |
           app=dist/ChessTab.app
-          codesign --verify --deep --strict --verbose=2 "$app"
-          lipo "$app/Contents/MacOS/ChessTab" -verify_arch arm64 x86_64
+          ./scripts/check-app.sh "$app"
           iconutil -c iconset "$app/Contents/Resources/AppIcon.icns" -o "$RUNNER_TEMP/AppIcon.iconset"
+
+      - name: Temaların yazı karşıtlığı
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: dist/ChessTab.app/Contents/MacOS/ChessTab --contrast-check
+
+      # Yayın akışındaki imzalama yolu; anahtar yalnız bu deneme içindir ve makineyle birlikte silinir
+      - name: Güncelleme imzası denemesi
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          public="$(swift scripts/update-key.swift new "$RUNNER_TEMP/deneme-anahtari")"
+          UPDATE_SIGNING_KEY="$(cat "$RUNNER_TEMP/deneme-anahtari")"
+          export UPDATE_SIGNING_KEY
+          cp dist/ChessTab.zip "$RUNNER_TEMP/deneme.zip"
+          swift scripts/update-key.swift sign "$RUNNER_TEMP/deneme.zip"
+          swift scripts/update-key.swift verify "$RUNNER_TEMP/deneme.zip" "$public"
+          echo bozuk >> "$RUNNER_TEMP/deneme.zip"
+          if swift scripts/update-key.swift verify "$RUNNER_TEMP/deneme.zip" "$public"; then
+            echo "::error::Değiştirilmiş arşivin imzası geçerli sayıldı"; exit 1
+          fi
 
       # Rastgele anahtarla iki istemciyi gerçek röle üzerinden eşitler
       - name: Canlı senkron denemesi

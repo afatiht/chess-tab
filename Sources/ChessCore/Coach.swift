@@ -139,22 +139,46 @@ public enum Coach {
             }
         }
 
-        let facts = Commentary(game: game, move: move, before: before, after: after, best: best.move,
+        var facts = Commentary(game: game, move: move, before: before, after: after, best: best.move,
                                bestScore: best.score, playedScore: played.score, reply: played.replies.first,
                                quality: quality, loss: lost, ending: ending, sacrifice: sacrifice)
+        // Zaten kötü konumda olasılık farkı küçük kalır; yine de taş veren hamle övülmez.
+        if quality == .good, ending == nil, !isMate(best.score), !isMate(played.score) {
+            let drop = best.score - played.score
+            if drop >= 150 && facts.losesMaterial || drop >= 250 && best.score <= -150 {
+                quality = .inaccuracy
+                facts.quality = quality
+            }
+        }
         let comment = facts.text, detail = facts.explained.text
         return MoveReview(quality: quality, loss: lost, bestUCI: best.move.uci, bestSAN: before.san(best.move),
                           comment: comment, detail: detail == comment ? nil : detail, evaluation: sign * later(played.score))
     }
 
-    /// Hamle kayıplarından isabet yüzdesi 0...100
-    public static func accuracy(losses: [Double]) -> Double {
-        guard !losses.isEmpty else { return 100 }
-        let total = losses.reduce(0.0) { sum, loss in
-            let x = min(100, max(0, loss))
-            return sum + min(100, max(0, 103.1669 * exp(-0.04354 * x) - 3.1669))
+    /// Oyuncunun hamlelerinden isabet yüzdesi 0...100. `loss`: hamlenin kaybı 0...100,
+    /// `chance`: hamleden önceki kazanma olasılığı 0...1.
+    /// Kararı verilmiş konumda hata yapmak zordur, bu yüzden az tartılır. Harmonik ortalama
+    /// tek tük ağır hatanın iyi hamleler arasında kaybolmasını önler.
+    public static func accuracy(of moves: [(loss: Double, chance: Double)]) -> Double {
+        var weights = 0.0, sum = 0.0, inverse = 0.0
+        for move in moves {
+            let x = min(100, max(0, move.loss)), p = min(1, max(0, move.chance))
+            let value = min(100, max(0, 103.1669 * exp(-0.04354 * x) - 3.1669))
+            let weight = max(0.1, 4 * p * (1 - p))
+            weights += weight
+            sum += weight * value
+            inverse += weight / max(value, 5)
         }
-        return total / Double(losses.count)
+        guard weights > 0 else { return 100 }
+        return min(sum / weights, weights / inverse)
+    }
+
+    /// `index`teki hamleden sonra rakip hemen en az bir hafif taş kazanabiliyor mu?
+    public static func leavesMaterial(in game: Game, at index: Int) -> Bool {
+        guard game.moves.indices.contains(index) else { return false }
+        let taken = game.positions[index].capturedPiece(by: game.moves[index])?.kind.value ?? 0
+        let after = game.positions[index + 1]
+        return after.legalMoves().contains { after.capturedPiece(by: $0) != nil && Tactics.gain($0, in: after) - taken >= 2 }
     }
 
     // MARK: Yardımcılar

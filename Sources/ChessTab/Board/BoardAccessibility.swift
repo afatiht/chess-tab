@@ -1,3 +1,5 @@
+import Accessibility
+import AppKit
 import ChessCore
 import ChessPlay
 import SwiftUI
@@ -43,6 +45,26 @@ enum BoardSpeech {
         }
         if after.isCheck { parts.append(after.hasLegalMove ? "şah" : "şah mat") }
         return parts.joined(separator: ", ")
+    }
+
+    static func outcome(_ result: GameResult, for player: PieceColor) -> String {
+        switch result {
+        case .checkmate(let winner): return winner == player ? "Mat! Kazandın." : "Mat oldun. Kaybettin."
+        case .resignation(let winner): return winner == player ? "Rakibin terk etti. Kazandın." : "Oyunu terk ettin. Kaybettin."
+        case .draw(.stalemate): return "Pat. Oyun berabere."
+        case .draw(.repetition): return "Konum üç kez tekrarlandı. Oyun berabere."
+        case .draw(.fiftyMoves): return "Elli hamle kuralı. Oyun berabere."
+        case .draw(.insufficientMaterial): return "Mat edecek taş kalmadı. Oyun berabere."
+        case .draw(.agreement): return "Rakibin beraberliği kabul etti. Oyun berabere."
+        }
+    }
+
+    /// VoiceOver açıksa okutur. `queued`: süren sözü kesmez, bitmesini bekler.
+    @MainActor static func announce(_ text: String, queued: Bool = false) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        var words = AttributedString(text)
+        if queued { words.accessibilitySpeechAnnouncementPriority = .low }
+        AccessibilityNotification.Announcement(words).post()
     }
 }
 

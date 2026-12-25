@@ -15,8 +15,12 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     var createdAt: Date
     /// Son hareketin anı; liste buna göre sıralanır.
     var touchedAt: Date
+    /// Başkasının koduyla oturduk. 1.3.0 ve öncesinin kayıtlarında yoktur.
+    var isGuest: Bool?
+    /// Silinmiş odayı biz yeniden kurduk ve rakip henüz üstüne yazmadı.
+    var isReseeded: Bool?
 
-    init(code: FriendCode, kind: DuelKind, now: Date) {
+    init(code: FriendCode, kind: DuelKind, isGuest: Bool, now: Date) {
         id = Base32.random(10)
         self.code = code.text
         self.kind = kind
@@ -25,6 +29,7 @@ public struct DuelRecord: Codable, Sendable, Equatable {
         pending = []
         createdAt = now
         touchedAt = now
+        self.isGuest = isGuest
     }
 }
 
@@ -57,9 +62,14 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     @ObservationIgnored public var onNews: ((String) -> Void)?
 
     @ObservationIgnored private var rev: Int?
-    @ObservationIgnored private var inFlight: (count: Int, state: DuelState)?
-    /// Röledeki kayıt silinmiş; elimizdeki hal yeniden konur.
+    /// Yanıtı beklenen yazma. `isStale`: yanıttan önce rakibin yazdığı geldi; olağan yanıt artık rettir.
+    @ObservationIgnored private var inFlight: (count: Int, state: DuelState, isStale: Bool)?
+    /// Röledeki kayıt silinmiş ya da eksik; elimizdeki hal yeniden konur.
     @ObservationIgnored private var needsReseed = false
+    /// Rakip araya yazmadan üst üste kaç kez düzelttik; bozuk bir istemciyle sonsuza dek yazışmayı önler.
+    @ObservationIgnored private var repairs = 0
+    /// Kalktık ve rölede söylenecek bir şey kalmadı.
+    private var isClosed = false
     @ObservationIgnored private var remarkTask: Task<Void, Never>?
     @ObservationIgnored private let now: () -> Date
 
@@ -74,17 +84,27 @@ public struct DuelRecord: Codable, Sendable, Equatable {
         self.now = now
         state = record.known
         store = GameStore(duel: settings)
+        guard record.known.isSound else {
+            // Eski bir sürümün kabul ettiği bozuk yük: oyun gösterilmez, masadan kalkılabilir.
+            problem = "Masanın kaydı bozuk, oyun açılamıyor. Masadan kalkıp yeni bir masa kurabilirsin."
+            state = DuelState()
+            state.players = Array(record.known.players.prefix(2))
+            isClosed = record.pending.contains(.leave)
+            return
+        }
         store.onDuelMove = { [weak self] ply, move in
             guard let self, let game = self.state.game else { return }
             self.perform(.move(game: game.number, ply: ply, uci: move.uci))
         }
         replay()
         refreshBoard(silently: true)
+        if !state.players.isEmpty, !state.isSeated(me) { turnAway() }
     }
 
     /// Yeni masa: kodu üreten de giren de aynı eylemle oturur.
-    public convenience init(code: FriendCode, kind: DuelKind, nick: String, settings: AppSettings, now: @escaping () -> Date = { Date() }) {
-        self.init(record: DuelRecord(code: code, kind: kind, now: now()), settings: settings, now: now)!
+    public convenience init(code: FriendCode, kind: DuelKind, nick: String, isGuest: Bool = false, settings: AppSettings,
+                            now: @escaping () -> Date = { Date() }) {
+        self.init(record: DuelRecord(code: code, kind: kind, isGuest: isGuest, now: now()), settings: settings, now: now)!
         perform(.join(nick: nick, coin: Bool.random(), at: milliseconds(now())))
     }
 
@@ -95,8 +115,12 @@ public struct DuelRecord: Codable, Sendable, Equatable {
         rival.map { kind == .friend || Nickname.isGenerated($0.nick) ? $0.nick : Nickname.seeded($0.id) }
     }
     public var isWaitingForRival: Bool { state.players.count < 2 }
+    /// Masaya arkadaşımızın koduyla oturduk; davet onun.
+    public var isGuest: Bool { record.isGuest ?? false }
     /// Biz kalktık; karşı tarafa ulaşınca masa silinir.
-    public var hasLeft: Bool { state.gone == me }
+    public var hasLeft: Bool { isClosed || state.gone == me }
+    /// Kalkış tamam: haberi ulaştı ya da ulaştırmanın gereği kalmadı. Masa silinebilir.
+    public var isDone: Bool { isClosed || (hasLeft && (isSettled || problem != nil)) }
     public var isRivalGone: Bool { state.gone != nil && state.gone != me }
     public var myColor: PieceColor? { state.game?.color(of: me) }
     public var isRunning: Bool { state.game != nil && store.result == nil && state.gone == nil }
@@ -105,13 +129,13 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     public var hasOfferedDraw: Bool { isRunning && state.game?.drawOffer == me }
     public var canOfferDraw: Bool {
         guard isRunning, let game = state.game else { return false }
-        return state.applying(.offerDraw(game: game.number, ply: game.moves.count), by: me) != nil
+        return game.canOfferDraw(by: me)
     }
     public var wantsRematch: Bool { state.rematch == me }
     public var isRematchAsked: Bool { state.rematch != nil && state.rematch != me && !isRivalGone }
     public var myWins: Int { state.wins[me] ?? 0 }
     public var rivalWins: Int { rival.flatMap { state.wins[$0.id] } ?? 0 }
-    public var gamesPlayed: Int { myWins + rivalWins + state.draws }
+    public var gamesPlayed: Int { myWins.adding(rivalWins).adding(state.draws) }
     public var moveCount: Int { state.game?.moves.count ?? 0 }
     public var touchedAt: Date { record.touchedAt }
     /// Bütün eylemlerimiz ortak halde
@@ -124,21 +148,21 @@ public struct DuelRecord: Codable, Sendable, Equatable {
         if let game = state.game { perform(.answerDraw(game: game.number, ply: game.moves.count, accept: accept)) }
     }
     public func askRematch() { if let game = state.game { perform(.rematch(after: game.number, at: milliseconds(now()))) } }
-    public func say(_ line: Int) { perform(.say(DuelRemark(line: line, serial: (state.remarks[me]?.serial ?? 0) + 1))) }
+    public func say(_ line: Int) { perform(.say(DuelRemark(line: line, serial: (state.remarks[me]?.serial ?? 0).adding(1)))) }
     public func leave() { perform(.leave) }
     public func rename(_ nick: String) { perform(.join(nick: nick, coin: false, at: milliseconds(now()))) }
 
     public func pgn(myNick: String) -> String {
         let rival = rivalNick ?? "Rakip"
         let c = Calendar(identifier: .gregorian).dateComponents(
-            [.year, .month, .day], from: Date(timeIntervalSince1970: Double(state.game?.startedAt ?? 0) / 1000))
+            [.year, .month, .day], from: startDate(state.game))
         let date = String(format: "%04d.%02d.%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
         func tag(_ name: String) -> String { name.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "'") }
         return store.game.pgn(white: tag(myColor == .white ? myNick : rival), black: tag(myColor == .white ? rival : myNick), date: date)
     }
 
     private func perform(_ action: DuelAction) {
-        guard problem == nil, let next = state.applying(action, by: me) else {
+        guard problem == nil, !isClosed, let next = state.applying(action, by: me) else {
             refreshBoard()
             return
         }
@@ -153,14 +177,22 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     // MARK: Röle
     /// Gönderilecek hal ve dayandığı sürüm. Yanıt gelmeden ikincisi verilmez.
     public func takePut() -> (base: Int, state: DuelState)? {
-        guard problem == nil, let rev, inFlight == nil, !record.pending.isEmpty || needsReseed else { return nil }
-        inFlight = (record.pending.count, state)
+        guard problem == nil, !isClosed, let rev, inFlight == nil, !record.pending.isEmpty || needsReseed else { return nil }
+        inFlight = (record.pending.count, state, false)
         return (rev, state)
     }
 
     public func acknowledged(rev: Int) {
         guard let sent = inFlight else { return }
         inFlight = nil
+        if sent.isStale {
+            // Oda bu arada silinip numaralar baştan başladıysa yazmamız rakibinkinin üstüne konmuştur.
+            if sent.state.isPlausible(after: record.known, me: me, mine: record.pending) { return received(rev: rev, payload: sent.state) }
+            self.rev = rev
+            needsReseed = true
+            needsPut?()
+            return
+        }
         self.rev = rev
         needsReseed = false
         record.known = sent.state
@@ -171,42 +203,67 @@ public struct DuelRecord: Codable, Sendable, Equatable {
 
     /// Bağlanınca, diğer taraf yazınca ya da yazmamız geri çevrilince. `payload` nil: oda boş.
     public func received(rev: Int, payload: DuelState?, rejectingPut: Bool = false) {
-        guard problem == nil else { return }
-        if rejectingPut { inFlight = nil }
+        guard problem == nil, !isClosed else { return }
+        if rejectingPut { inFlight = nil } else { inFlight?.isStale = true }
+        let before = state, wasLeaving = hasLeft
+        let known = record.known
+        guard payload?.isSeated(me) == true || known.isSeated(me) || !wasLeaving else { return close() } // Hiç oturmadan vazgeçtik.
         guard let payload else {
             self.rev = rev
-            needsReseed = !record.known.players.isEmpty
+            needsReseed = !known.players.isEmpty
+            if needsReseed, record.isReseeded != true {
+                record.isReseeded = true
+                onChange?()
+            }
             if needsReseed || !record.pending.isEmpty { needsPut?() }
             return
         }
-        if payload.isEarlier(than: record.known) {
-            self.rev = rev
-            needsReseed = true
-            needsPut?()
-            return
-        }
-        guard payload.isPlausible(after: record.known, me: me, mine: record.pending) else {
-            problem = "Karşı taraftan kurallara uymayan bir değişiklik geldi. Oyun korunmak için durduruldu."
-            store.closeDuel()
-            return
+        if let origin = payload.origin(after: known, me: me, mine: record.pending) {
+            record.known = payload
+            needsReseed = false
+            if origin != payload {
+                record.isReseeded = nil
+                repairs = 0
+            }
+        } else if known.isSeated(me), known.game == nil, !payload.isSeated(me) {
+            // Davetimiz rölede silinmiş, arkadaşımız masayı bizden önce yeniden kurmuş.
+            if wasLeaving { return close() }
+            let nick = known.players.first { $0.id == me }?.nick ?? ""
+            record.pending.insert(.join(nick: nick, coin: Bool.random(), at: milliseconds(now())), at: 0)
+            record.known = payload
+        } else if repairs < 30, let merged = known.merged(
+            with: payload, me: me, mine: record.pending, yields: record.isReseeded == true, at: milliseconds(now())) {
+            record.known = merged
+            needsReseed = merged != payload
+            repairs += 1
+            if merged == payload { record.isReseeded = nil }
+        } else {
+            return halt("Karşı taraftan kurallara uymayan bir değişiklik geldi. Oyun korunmak için durduruldu.")
         }
         self.rev = rev
-        needsReseed = false
-        let before = state
-        record.known = payload
         replay()
-        if !state.players.contains(where: { $0.id == me }) {
-            problem = state.gone == nil ? "Bu masa dolu: kod başka biri tarafından kullanılmış." : "Bu masa kapanmış. Arkadaşından yeni bir kod iste."
-            store.closeDuel()
-            return
-        }
+        // Biz kalkarken rakip de kalkmış ya da masa bizsiz dolmuş.
+        if wasLeaving, state.gone != me { return close() }
+        guard state.isSeated(me) else { return turnAway() }
         refreshBoard()
         if state != before {
             touch()
             announce(since: before)
         }
         onChange?()
-        if !record.pending.isEmpty { needsPut?() }
+        if needsReseed || !record.pending.isEmpty { needsPut?() }
+    }
+
+    private func turnAway() {
+        halt(state.gone == nil ? "Bu masa dolu: kod başka biri tarafından kullanılmış."
+            : kind == .friend ? "Bu masa kapanmış. Arkadaşından yeni bir kod iste." : "Rakibin bu arada masadan kalktı.")
+    }
+
+    private func close() {
+        isClosed = true
+        record.pending = []
+        needsReseed = false
+        onChange?()
     }
 
     public func disconnected() {
@@ -221,6 +278,7 @@ public struct DuelRecord: Codable, Sendable, Equatable {
     public func halt(_ message: String) {
         problem = message
         store.closeDuel()
+        onChange?()
     }
 
     private func replay() {
@@ -233,12 +291,16 @@ public struct DuelRecord: Codable, Sendable, Equatable {
         state = next
     }
 
+    private func startDate(_ table: DuelGame?) -> Date {
+        Date(timeIntervalSince1970: Double(DuelLimits.time(table?.startedAt ?? 0)) / 1000)
+    }
+
     private func touch() { record.touchedAt = now() }
 
     private func refreshBoard(silently: Bool = false) {
         guard let table = state.game, let game = table.game, problem == nil else { return }
         store.showDuel(game, id: "\(id)-\(table.number)", color: table.color(of: me),
-                       startedAt: Date(timeIntervalSince1970: Double(table.startedAt) / 1000), silently: silently)
+                       startedAt: startDate(table), silently: silently)
         if state.gone != nil { store.closeDuel() }
     }
 

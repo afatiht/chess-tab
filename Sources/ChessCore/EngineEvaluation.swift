@@ -218,11 +218,13 @@ struct EngineEvaluator: @unchecked Sendable {
                 + b.pieces[o + 3].nonzeroBitCount * 5 + b.pieces[o + 4].nonzeroBitCount * 9
         }
         let mine = material(so), theirs = material(wo)
+        if isWrongBishop(strong, mine: mine, theirs: theirs) { return eg / 64 }
         if b.pieces[so] == 0 {
             if mine <= 3 { return eg / 16 }
-            // İki at tek başına mat edemez
+            // İki at tek başına mat edemez; piyona karşı da kazanç çok seyrektir
             let twoKnights = mine == 6 && b.pieces[so + 1].nonzeroBitCount == 2
-            if twoKnights && b.pieces[wo] == 0 { return eg / 16 }
+            if twoKnights && theirs == 0 { return eg / 16 }
+            if theirs == 0, isStalemateDefence(strong, mine: mine) { return eg / 16 }
             if mine - theirs <= 3 { return eg / 5 }
             if theirs == 0, b.pieces[wo] == 0 {
                 let k = b.kingSquare(weak), own = b.kingSquare(strong)
@@ -245,5 +247,27 @@ struct EngineEvaluator: @unchecked Sendable {
             if b.pieces[2] != 0, b.pieces[8] != 0, all & light != 0, all & ~light != 0 { return eg / 2 }
         }
         return eg
+    }
+
+    /// Yalnız kale piyonları ve terfi köşesini tutamayan fil: savunan şah köşedeyse kazanç yoktur.
+    private func isWrongBishop(_ strong: Int, mine: Int, theirs: Int) -> Bool {
+        let b = board, o = strong * 6, pawns = b.pieces[o], bishops = b.pieces[o + 2]
+        guard pawns != 0, theirs == 0, b.pieces[(1 - strong) * 6] == 0,
+              bishops != 0, mine == bishops.nonzeroBitCount * 3 else { return false }
+        let file = pawns & ~Self.fileA == 0 ? 0 : pawns & ~(Self.fileA << 7) == 0 ? 7 : -1
+        guard file >= 0 else { return false }
+        let corner = (strong == 0 ? 56 : 0) + file
+        let light: Bitboard = 0x55AA_55AA_55AA_55AA
+        let holdsCorner = bishops & (light & bit(corner) != 0 ? light : ~light) != 0
+        return !holdsCorner && Self.distance(b.kingSquare(1 - strong), corner) <= 1
+    }
+
+    /// Yalnız vezire karşı, terfiye bir adım kalmış a, c, f ya da h piyonu: şahı yanında, saldıran şah uzaksa pat kurtarır.
+    private func isStalemateDefence(_ strong: Int, mine: Int) -> Bool {
+        let b = board, weak = 1 - strong, pawns = b.pieces[weak * 6]
+        guard mine == 9, b.pieces[strong * 6 + 4] != 0, pawns.nonzeroBitCount == 1 else { return false }
+        let pawn = pawns.trailingZeroBitCount
+        guard pawn >> 3 == (weak == 0 ? 6 : 1), [0, 2, 5, 7].contains(pawn & 7) else { return false }
+        return Self.distance(b.kingSquare(weak), pawn) <= 1 && Self.distance(b.kingSquare(strong), pawn) > 3
     }
 }

@@ -32,7 +32,7 @@ import SwiftUI
             Figure(value: "\(store.stats.streak)", caption: "galibiyet serisi")
             Figure(value: "\(store.stats.bestStreak)", caption: "en iyi seri")
             Figure(value: "\(Set(store.stats.solvedPuzzles).count)", caption: "bulmaca")
-            Figure(value: "\(DailyPuzzleInfo(stats: store.stats).streak)", caption: "bulmaca serisi")
+            Figure(value: "\(DailyPuzzleInfo(store: store).streak)", caption: "bulmaca serisi")
         }
         .padding(.vertical, Gap.m)
         .padding(.horizontal, Gap.xs)

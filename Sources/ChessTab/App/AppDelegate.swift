@@ -5,7 +5,7 @@ import ChessPlay
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings()
     private let state = PanelState()
-    private lazy var store = GameStore(settings: settings, hostTag: HostTag.current)
+    private lazy var store = GameStore(settings: settings, directory: DataFolder.current, hostTag: HostTag.current)
     private lazy var sound = SoundPlayer(settings: settings)
     private lazy var hotKey = HotKey { [weak self] in self?.panelController?.toggle() }
 
@@ -15,9 +15,9 @@ import ChessPlay
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
-        let sync = SyncClient(store: store)
+        let sync = SyncClient(store: store, directory: DataFolder.current)
         state.sync = sync
-        let duels = DuelHub(settings: settings)
+        let duels = DuelHub(settings: settings, directory: DataFolder.current)
         state.duels = duels
 
         let status = StatusItemController(
@@ -36,7 +36,11 @@ import ChessPlay
         duels.start()
         store.resume()
 
-        hotKeyLoop = ObservationLoop { [settings, hotKey] in hotKey.isEnabled = settings.hotkeyOn }
+        hotKeyLoop = ObservationLoop { [settings, state, hotKey] in
+            let isRegistered = hotKey.use(settings.hotkeyOn && !state.isRecordingShortcut ? settings.hotkey : nil)
+            let message = isRegistered ? nil : "\(settings.hotkey.label) alınamadı; başka bir uygulama kullanıyor olabilir. Başka bir kısayol dene."
+            if state.shortcutMessage != message { state.shortcutMessage = message }
+        }
 
         state.updater.willRelaunch = { [store] in store.saveNow() }
         state.updater.start()
@@ -62,7 +66,11 @@ import ChessPlay
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { store.saveNow() }
+    func applicationWillTerminate(_ notification: Notification) {
+        store.saveNow()
+        // Güncellemeden hemen sonra kapatılan sürüm açılamamış sayılmasın.
+        state.updater.confirmLaunch()
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
@@ -119,9 +127,13 @@ import ChessPlay
         let menu = NSMenu()
 
         let toggle = item(state.isVisible ? "Kapat" : "Aç", #selector(togglePanel(_:)))
-        if settings.hotkeyOn {
-            toggle.keyEquivalent = "s"
-            toggle.keyEquivalentModifierMask = [.option, .command]
+        let shortcut = settings.hotkey
+        if settings.hotkeyOn, shortcut.key.count == 1 {
+            toggle.keyEquivalent = shortcut.key.lowercased()
+            toggle.keyEquivalentModifierMask = [
+                shortcut.control ? .control : [], shortcut.option ? .option : [],
+                shortcut.shift ? .shift : [], shortcut.command ? .command : [],
+            ]
         }
         menu.addItem(toggle)
 
@@ -152,7 +164,13 @@ import ChessPlay
         let game = NSMenu(title: "Oyun")
         game.addItem(item("Yeni oyun…", #selector(openNewGame(_:)), key: "n"))
 
+        // Metin kutuları için. Oyun ekranında ⌘Z'yi önce panelin kendi kısayolu alır: hamleyi geri alır, buraya ulaşmaz.
         let edit = NSMenu(title: "Düzen")
+        edit.addItem(NSMenuItem(title: "Geri al", action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: "Yinele", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
         edit.addItem(NSMenuItem(title: "Kes", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
         edit.addItem(NSMenuItem(title: "Kopyala", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
         edit.addItem(NSMenuItem(title: "Yapıştır", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))

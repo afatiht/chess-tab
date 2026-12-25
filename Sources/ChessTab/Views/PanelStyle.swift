@@ -25,8 +25,11 @@ enum Gap {
     static let padding: CGFloat = 14
     static let evalBar: CGFloat = 8
 
+    /// Tahta dar ekranda daha da küçülse bile satırlar bu genişliği korur; tahta ortalanır.
+    static let narrowest: CGFloat = 320
+
     static func contentWidth(_ settings: AppSettings) -> CGFloat {
-        CGFloat(settings.boardSize) + (settings.showEvalBar ? evalBar + Gap.s : 0)
+        max(narrowest, CGFloat(settings.boardSize)) + (settings.showEvalBar ? evalBar + Gap.s : 0)
     }
     static func coachHeight(_ settings: AppSettings) -> CGFloat {
         settings.coachOn && settings.coachDetailOn ? coachDetailed : coach
@@ -37,6 +40,10 @@ enum Gap {
     }
     static func contentHeight(_ settings: AppSettings) -> CGFloat {
         CGFloat(settings.boardSize) + rowsHeight(settings)
+    }
+    /// Panelin tamamı. `banner`: üstteki şeritlerin yüksekliği.
+    static func panelSize(_ settings: AppSettings, banner: CGFloat) -> CGSize {
+        CGSize(width: contentWidth(settings) + padding * 2, height: (contentHeight(settings) + padding * 2 + banner).rounded(.up))
     }
 }
 
@@ -62,35 +69,21 @@ enum PanelText {
     }
 }
 
-/// Günün bulmacasıyla ilgili gösterim bilgileri (yerel takvim günü).
-struct DailyPuzzleInfo {
+/// Günün bulmacasıyla ilgili gösterim bilgileri.
+@MainActor struct DailyPuzzleInfo {
     let puzzle: Puzzle
     let isSolved: Bool
     let streak: Int
 
-    init(stats: PlayerStats) {
-        let now = Date()
-        let seconds = now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now))
-        let today = Int((seconds / 86_400).rounded(.down))
-        puzzle = PuzzleLibrary.daily(day: today)
-        isSolved = stats.lastPuzzleDay == today
-        let alive = stats.lastPuzzleDay.map { $0 >= today - 1 } ?? false
-        streak = alive ? stats.puzzleStreak : 0
+    init(store: GameStore) {
+        puzzle = store.dailyPuzzle
+        isSolved = store.isDailySolved
+        streak = store.puzzleStreak
     }
 }
 
 extension MoveQuality {
-    func panelTint(isDark: Bool) -> Color {
-        switch self {
-        case .brilliant: return Color(hex: isDark ? "4FC3C7" : "0F7F86")
-        case .best: return Color(hex: isDark ? "7CC58A" : "2F7D46")
-        case .good: return Color(hex: isDark ? "9DBB8C" : "55783F")
-        case .book: return Color(hex: isDark ? "C9A77C" : "85603A")
-        case .inaccuracy: return Color(hex: isDark ? "E6BE4E" : "8F6A00")
-        case .mistake: return Color(hex: isDark ? "EF9A56" : "B0560F")
-        case .blunder: return Color(hex: isDark ? "F07A6C" : "B3281E")
-        }
-    }
+    func panelTint(isDark: Bool) -> Color { Color(hex: BoardPalette.qualityHex(self, isDark: isDark)) }
 }
 
 // MARK: Ortak parçalar
@@ -146,7 +139,7 @@ extension MoveQuality {
             .frame(maxWidth: .infinity)
             .frame(height: PanelMetrics.actions)
             .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(prominent ? theme.accent.opacity(0.7) : theme.text.opacity(0.10), lineWidth: 1))
+            .overlay(shape.strokeBorder(prominent ? theme.accent.opacity(hovering ? 1 : 0.7) : theme.text.opacity(0.10), lineWidth: 1))
             .contentShape(shape)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(isEnabled ? 1 : 0.4)
@@ -157,7 +150,7 @@ extension MoveQuality {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 8, style: .continuous) }
     private var fill: Color {
-        if prominent { return theme.accent.opacity(hovering ? 0.22 : 0.14) }
+        if prominent { return theme.accent.opacity(hovering ? Contrast.buttonHover : Contrast.button) }
         return hovering && isEnabled ? theme.text.opacity(0.08) : theme.surface
     }
 }

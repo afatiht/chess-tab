@@ -31,8 +31,12 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
     var body: some View {
         let theme = BoardTheme.with(id: settings.themeID)
         VStack(spacing: 0) {
-            UpdateBanner(updater: panel.updater)
-            if let sync = panel.sync { SyncConflictBanner(sync: sync) }
+            VStack(spacing: 0) {
+                StorageBanner(store: store)
+                UpdateBanner(updater: panel.updater)
+                if let sync = panel.sync { SyncConflictBanner(sync: sync) }
+            }
+            .background(bannerReader)
             ZStack(alignment: .top) {
                 currentScreen
                     .transition(screenTransition)
@@ -62,6 +66,13 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
             panel.requestedScreen = nil
         }
         .task(id: matchOutcome) { await presentResult() }
+    }
+
+    /// Şeritler tahtadan yer alır; yüksekliklerini `PanelController` hesaba katar.
+    private var bannerReader: some View {
+        GeometryReader { geometry in
+            Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in panel.bannerHeight = height }
+        }
     }
 
     // MARK: Ekranlar

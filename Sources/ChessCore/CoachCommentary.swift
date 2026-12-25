@@ -13,7 +13,7 @@ struct Commentary {
     let bestScore: Int
     let playedScore: Int
     let reply: Move?
-    let quality: MoveQuality
+    var quality: MoveQuality
     let loss: Double
     let ending: GameResult?
     let sacrifice: PieceKind?
@@ -191,9 +191,25 @@ struct Commentary {
         guard let taken = before.capturedPiece(by: move)?.kind else { return nil }
         let gain = Tactics.gain(move, in: before)
         let free = !Tactics.canRecapture(after: move, in: before)
-        if let lost = lostOnPreviousMove(at: move.to), gain - lost.value < 2 {
+        if let lost = lostOnPreviousMove(at: move.to) {
+            if gain - lost.value >= 2 {
+                return say("Kârlı değişim: bir \(Self.plain(lost)) verip rakibin \(Self.theirObject(taken)) aldın.",
+                           "Kârlı değişim: rakip az önce bir \(Self.plain(lost)) almıştı, sen de karşılığında daha değerli olan \(Self.theirObject(taken)) aldın.")
+            }
+            if !free, Tactics.exchange(on: move.to, in: after) > 0 {
+                return say("Geri aldın; rakip aynı karede bir kez daha alabilir.",
+                           "Rakibin az önce aldığı taşın karşılığını geri aldın; alışveriş bitmedi, rakip aynı karede bir kez daha alabilir.")
+            }
             return say("Geri aldın, bu karedeki değişim tamamlandı.",
                        "Rakibin az önce aldığı taşın karşılığını geri aldın; bu karedeki alışveriş tamamlandı.")
+        }
+        if free, before[move.to] == nil {
+            return say("Rakibin bir piyonunu geçerken aldın.",
+                       "Rakibin iki kare süren piyonunu geçerken aldın; karşılığında bir şey vermedin.")
+        }
+        if free, isGuarded(move.to) {
+            return say("Rakibin \(Self.theirObject(taken)) aldın; koruyan taş geri alamıyor.",
+                       "Rakibin \(Self.theirObject(taken)) aldın. Onu koruyan taş geri alamıyor, çünkü alırsa kendi şahı tehlikede kalır.")
         }
         if free, taken != .pawn {
             return say("Rakibin savunmasız \(Self.theirObject(taken)) bedavaya aldın.",
@@ -213,6 +229,9 @@ struct Commentary {
         }
         return nil
     }
+    /// Rakibin `square`deki taşını başka bir taşı tutuyor mu? (Yasal olarak geri alamasa da.)
+    private func isGuarded(_ square: Square) -> Bool { before.isAttacked(square, by: before.sideToMove.opposite) }
+
     private static func theirObject(_ k: PieceKind) -> String {
         ["piyonunu", "atını", "filini", "kalesini", "vezirini", "şahını"][k.rawValue]
     }
@@ -298,6 +317,9 @@ struct Commentary {
         return join(swing, better, answer)
     }
 
+    /// Rakibin beklenen cevabı en az bir hafif taş kazandırıyor mu?
+    var losesMaterial: Bool { (danger?.cost ?? 0) >= 2 }
+
     /// Rakibin beklenen cevabının somut kazancı.
     private var danger: (cost: Int, text: String)? {
         guard let reply else { return nil }
@@ -342,7 +364,7 @@ struct Commentary {
         }
         if before[best.to] != nil, !Tactics.canRecapture(after: best, in: before) {
             return (gain, say("\(best.to) karesindeki \(Self.plain(target)) bedavaydı: \(bestSAN).",
-                              "\(best.to) karesindeki \(Self.plain(target)) korunmuyordu, karşılıksız alabilirdin: \(bestText)."))
+                              "\(best.to) karesindeki \(Self.plain(target)) \(isGuarded(best.to) ? "geri alınamıyordu" : "korunmuyordu"), karşılıksız alabilirdin: \(bestText)."))
         }
         return (gain, say("Kârlı bir alış kaçtı: \(bestSAN) materyal kazandırıyordu.", "Taş kazandıran bir alış kaçtı: \(bestText)."))
     }

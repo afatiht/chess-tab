@@ -25,7 +25,7 @@ struct FinishedGame: Codable, Sendable, Hashable {
     }
     init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
-        id = try c.decode(String.self); at = try c.decode(Int.self); opponentID = try c.decode(String.self)
+        id = try c.decode(String.self); at = min(max(try c.decode(Int.self), 0), latestInstant); opponentID = try c.decode(String.self)
         opponentRating = try c.decode(Int.self); points = try c.decode(Int.self); delta = try c.decode(Int?.self)
     }
 }
@@ -90,9 +90,11 @@ public struct SyncLedger: Codable, Sendable, Equatable {
     init() {}
 
     /// 1.0.0 kaydı: eldeki toplam bu cihazın tabanı olur.
-    init(migrating stats: PlayerStats, device: String, now: Date) {
+    /// `isProvisional`: sonraki bir sürümden 1.0.0'a dönülmüş; toplam, senkrondaki bütün Mac'lerin toplamı olabilir.
+    /// Eksi sürüm bunu işaretler: ortak defterle ilk karşılaşmada taban bırakılır, yoksa her şey iki kez sayılırdı.
+    init(migrating stats: PlayerStats, device: String, isProvisional: Bool = false, now: Date) {
         guard stats != PlayerStats() else { return }
-        logs[device] = DeviceLog(version: 1, solo: Self.totals(of: stats, at: milliseconds(now)))
+        logs[device] = DeviceLog(version: isProvisional ? -1_000_000_000 : 1, solo: Self.totals(of: stats, at: milliseconds(now)))
         solved = Set(stats.solvedPuzzles).sorted()
         if let last = stats.lastPuzzleDay { days = [[last - max(0, stats.puzzleStreak - 1), last]] }
     }
@@ -173,7 +175,8 @@ public struct SyncLedger: Codable, Sendable, Equatable {
     func stats(today: Int) -> PlayerStats {
         var s = replay()
         s.solvedPuzzles = solved
-        if let run = days.last {
+        // Saat dilimi değişince son gün yarın olabilir; bugüne dek başlayan son seri geçerlidir.
+        if let run = days.last(where: { $0[0] <= today }) {
             s.lastPuzzleDay = run[1]
             s.puzzleStreak = run[1] >= today - 1 ? run[1] - run[0] + 1 : 0
         }
@@ -183,10 +186,13 @@ public struct SyncLedger: Codable, Sendable, Equatable {
     // MARK: Yazma
 
     /// Biten maçı işler ve puan değişimini döndürür. Aynı maç ikinci kez sayılmaz.
-    mutating func record(id: String, score: Double, against opponent: Opponent, rated: Bool, device: String, now: Date) -> Int? {
+    /// `isAssisted`: yardımla oynanan maç puan kazandırmaz ama kaybettirebilir.
+    mutating func record(id: String, score: Double, against opponent: Opponent, rated: Bool = true, isAssisted: Bool = false,
+                         device: String, now: Date) -> Int? {
         guard !contains(id) else { return ratingChange(of: id) }
         var stats = replay()
-        let delta = stats.record(score: score, against: opponent, rated: rated)
+        let change = stats.record(score: score, against: opponent, rated: rated)
+        let delta = isAssisted ? change.map { min(0, $0) } : change
         // Saatler uyuşmasa da yeni maç en sona yazılır.
         let latest = logs.values.flatMap { log in log.games.map(\.at) + [log.solo?.at, log.folded?.at].compactMap { $0 } }.max() ?? 0
         let game = FinishedGame(id: id, at: max(milliseconds(now), latest + 1), opponent: opponent, score: score, delta: delta)
@@ -235,7 +241,7 @@ public struct SyncLedger: Codable, Sendable, Equatable {
 
     /// `counted`: masadaki maç sayıldıysa kimliği; sıfırlamadan sonra yeniden sayılmaz.
     mutating func clear(counted: String?, device: String, now: Date) {
-        let version = (logs[device]?.version ?? 0) + 1
+        let version = max(0, logs[device]?.version ?? 0) + 1
         logs = [device: DeviceLog(version: version, foldedIDs: counted.map { [$0] } ?? [])]
         reset = Reset(count: reset.count + 1, at: milliseconds(now), id: Base32.random(4))
         solved = []
@@ -249,7 +255,7 @@ public struct SyncLedger: Codable, Sendable, Equatable {
         guard stats != PlayerStats() else { return }
         var totals = Self.totals(of: stats, at: max(milliseconds(now), log.games.last?.at ?? 0))
         totals.history = Self.trimmed(totals.history)
-        logs[device] = DeviceLog(version: log.version + 1, solo: totals,
+        logs[device] = DeviceLog(version: max(0, log.version) + 1, solo: totals,
                                  foldedIDs: Array((log.foldedIDs + log.games.map(\.id)).suffix(100)))
     }
 
@@ -271,6 +277,10 @@ public struct SyncLedger: Codable, Sendable, Equatable {
             log.foldedIDs = Array((mine.foldedIDs + unseen.filter { $0.at <= other.reset.at }.map(\.id)).suffix(100))
             logs[device] = log
             return
+        }
+        if let mine = logs[device], mine.version < 0, other.logs[device] == nil, !other.logs.isEmpty {
+            logs[device]!.solo = nil
+            logs[device]!.version = 1
         }
         for (owner, theirs) in other.logs {
             guard let mine = logs[owner] else {

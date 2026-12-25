@@ -4,7 +4,7 @@ public struct Position: Hashable, Sendable {
     public private(set) var board: [Piece?]
     public private(set) var sideToMove: PieceColor
     public private(set) var castling: CastlingRights
-    /// Yalnızca geçerken alma sözde-yasal olarak mümkünse dolu.
+    /// Yalnızca geçerken alma gerçekten yasalsa dolu; üç tekrar kuralı da böyle sayar.
     public private(set) var enPassant: Square?
     public private(set) var halfmoveClock: Int
     public private(set) var fullmoveNumber: Int
@@ -54,8 +54,9 @@ public struct Position: Hashable, Sendable {
         }
         castling = c
         enPassant = nil
-        halfmoveClock = parts.count > 4 ? max(0, Int(parts[4]) ?? 0) : 0
-        fullmoveNumber = parts.count > 5 ? max(1, Int(parts[5]) ?? 1) : 1
+        // Üst sınırlar, bozuk bir FEN'in sayaçları taşırmasını önler.
+        halfmoveClock = parts.count > 4 ? min(max(0, Int(parts[4]) ?? 0), 999) : 0
+        fullmoveNumber = parts.count > 5 ? min(max(1, Int(parts[5]) ?? 1), 9_999) : 1
         if parts.count > 3, let ep = Square(parts[3]) {
             let us = sideToMove
             let pushed = ep.index + (us == .white ? -8 : 8)
@@ -91,6 +92,10 @@ public struct Position: Hashable, Sendable {
 
     /// Üç tekrar kuralı için anahtar (sayaçlar hariç FEN).
     public var repetitionKey: String { fen.split(separator: " ").prefix(4).joined(separator: " ") }
+    /// `repetitionKey` eşitliğinin metin üretmeyen hali
+    func repeats(_ other: Position) -> Bool {
+        sideToMove == other.sideToMove && castling == other.castling && enPassant == other.enPassant && board == other.board
+    }
 
     // MARK: Saldırılar
 
@@ -106,7 +111,8 @@ public struct Position: Hashable, Sendable {
     private func canCaptureEnPassant(on ep: Square, by us: PieceColor) -> Bool {
         let dr = us == .white ? -1 : 1
         return [-1, 1].contains { d in
-            Self.offset(ep, (d, dr)).map { board[$0.index] == Piece(us, .pawn) } ?? false
+            guard let s = Self.offset(ep, (d, dr)), board[s.index] == Piece(us, .pawn) else { return false }
+            return !applying(Move(from: s, to: ep)).isInCheck(us)
         }
     }
 

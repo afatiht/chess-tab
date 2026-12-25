@@ -22,11 +22,26 @@ public enum OpeningBook {
             .sorted { ($1.weight, $0.move.uci) < ($0.weight, $1.move.uci) }
     }
 
+    /// Hamlenin gambit ve ataklara gitme payı, 0...1.
+    static func sharpness(of move: Move, in position: Position) -> Double {
+        guard let entry = book.entries[position.repetitionKey], let total = entry.weights[move], total > 0 else { return 0 }
+        return Double(entry.sharp[move] ?? 0) / Double(total)
+    }
+
+    /// Adında "Gambit" ya da "Atağı" geçse de sakin oyuna götüren açılışlar
+    private static let quiet = ["Vezir Gambiti", "Réti", "Şah Hint Atağı", "Torre", "Taş Duvar", "Petrov Savunması: Nimzowitsch",
+                                "Petrov Savunması: Steinitz"]
+    private static func isSharp(_ name: String) -> Bool {
+        (name.contains("Gambit") || name.contains("Atağı")) && !quiet.contains { name.hasPrefix($0) }
+    }
+
     // MARK: Yükleme
 
     struct Entry {
         var name: String?
         var weights: [Move: Int] = [:]
+        /// Ağırlığın gambite ya da atağa giden satırlardan gelen kısmı
+        var sharp: [Move: Int] = [:]
     }
 
     struct Book {
@@ -45,6 +60,8 @@ public enum OpeningBook {
         var played: [Substring] = []
         var moves: [Move] = []
         var path: [(position: Position, key: String)] = [(.start, Position.start.repetitionKey)]
+        /// Adlar satırlardan sonra tamamlandığı için keskinlik en sonda işlenir.
+        var weighted: [(weight: Int, steps: [(key: String, move: Move)], end: String)] = []
 
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
             let parts = line.split(separator: "|", omittingEmptySubsequences: false)
@@ -75,9 +92,12 @@ public enum OpeningBook {
                 path.append((next, next.repetitionKey))
             }
 
+            var steps: [(key: String, move: Move)] = []
             for (ply, move) in moves.enumerated() where weight > 0 && !played[ply].hasSuffix("?") {
                 book.entries[path[ply].key, default: Entry()].weights[move, default: 0] += weight
+                steps.append((path[ply].key, move))
             }
+            if !steps.isEmpty { weighted.append((weight, steps, path[path.count - 1].key)) }
             let name = String(head[1].reversed().drop { $0 == " " }.reversed())
             if !name.isEmpty, namedPly < path.count {
                 let key = path[namedPly].key
@@ -85,6 +105,15 @@ public enum OpeningBook {
                 book.entries[key, default: Entry()].name = name
             }
             book.longestLine = max(book.longestLine, tokens.count)
+        }
+        for line in weighted {
+            // Satırın en son aldığı ad belirleyicidir.
+            var isSharp = false
+            for key in line.steps.dropFirst().map(\.key) + [line.end] {
+                if let name = book.entries[key]?.name { isSharp = Self.isSharp(name) }
+            }
+            guard isSharp else { continue }
+            for step in line.steps { book.entries[step.key]?.sharp[step.move, default: 0] += line.weight }
         }
         return book
     }

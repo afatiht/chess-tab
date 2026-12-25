@@ -59,8 +59,10 @@ public struct Game: Sendable, Equatable {
         if !p.hasLegalMove { return p.isCheck ? .checkmate(winner: p.sideToMove.opposite) : .draw(.stalemate) }
         if p.isInsufficientMaterial { return .draw(.insufficientMaterial) }
         if p.halfmoveClock >= 100 { return .draw(.fiftyMoves) }
-        let key = p.repetitionKey
-        if p.halfmoveClock >= 8, positions.reduce(0, { $0 + ($1.repetitionKey == key ? 1 : 0) }) >= 3 { return .draw(.repetition) }
+        // Tekrar, son geri dönüşsüz hamleden sonra aranır.
+        if p.halfmoveClock >= 8, positions.suffix(p.halfmoveClock + 1).reduce(0, { $0 + ($1.repeats(p) ? 1 : 0) }) >= 3 {
+            return .draw(.repetition)
+        }
         return nil
     }
 

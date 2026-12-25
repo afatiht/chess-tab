@@ -18,7 +18,7 @@ final class UpdateCoreTests: XCTestCase {
     }
 
     private func evaluate(_ data: Data, status: Int = 200) throws -> UpdateRelease? {
-        try UpdateCore.newerRelease(status: status, data: data, than: current)
+        try UpdateCore.newerRelease(status: status, data: data, than: current, signed: false)
     }
 
     private func assertError(_ expected: UpdateError, _ data: Data, status: Int = 200, line: UInt = #line) {
@@ -128,5 +128,116 @@ final class UpdateCoreTests: XCTestCase {
         let long = UpdateCore.shortNotes(String(repeating: "ş", count: 500))!
         XCTAssertEqual(long.count, 280)
         XCTAssertTrue(long.hasSuffix("…"))
+    }
+
+    func testShortNotesEndAtLineOrSentence() {
+        let item = String(repeating: "kale ", count: 30) + "alır."
+        // İkinci madde sığmıyorsa yarım bırakılmaz
+        XCTAssertEqual(UpdateCore.shortNotes("Kısa özet.\n\n- \(item)\n- \(item)"), "Kısa özet.\n• \(item)")
+        XCTAssertEqual(UpdateCore.shortNotes("- İlk cümle “d6.” diye biter. " + item + " " + item), "• İlk cümle “d6.” diye biter. " + item)
+        let words = UpdateCore.shortNotes(String(repeating: "vezir ", count: 60))!
+        XCTAssertTrue(words.hasSuffix("vezir…"), words)
+        XCTAssertLessThanOrEqual(words.count, 280)
+    }
+
+    // MARK: Yayıncı imzası
+
+    private func signed(_ assets: [[String: Any]]) -> Data {
+        let zip: [String: Any] = ["name": "ChessTab.zip", "browser_download_url": link, "size": 10, "digest": "sha256:" + sha]
+        return json(extra: ["assets": [zip] + assets])
+    }
+
+    func testSignatureIsMandatoryOnceKeyIsEmbedded() throws {
+        XCTAssertNil(try XCTUnwrap(UpdateCore.newerRelease(status: 200, data: signed([]), than: current, signed: false)).signatureURL)
+        XCTAssertThrowsError(try UpdateCore.newerRelease(status: 200, data: signed([]), than: current, signed: true)) {
+            XCTAssertEqual($0 as? UpdateError, .missingSignature)
+        }
+        let release = try UpdateCore.newerRelease(
+            status: 200, data: signed([["name": "ChessTab.zip.sig", "browser_download_url": link + ".sig", "size": 89]]), than: current, signed: true)
+        XCTAssertEqual(release?.signatureURL?.absoluteString, link + ".sig")
+        XCTAssertThrowsError(try UpdateCore.newerRelease(
+            status: 200, data: signed([["name": "ChessTab.zip.sig", "browser_download_url": "https://evil.example/a", "size": 89]]),
+            than: current, signed: true)) { XCTAssertEqual($0 as? UpdateError, .untrustedURL) }
+    }
+
+    func testKeyAndSignatureParsing() throws {
+        // Gömülü anahtar ya boş ya geçerlidir
+        XCTAssertEqual(try UpdateCore.publicKey() != nil, UpdateCore.requiresSignature)
+        XCTAssertNil(try UpdateCore.publicKey(from: ""))
+        XCTAssertEqual(try UpdateCore.publicKey(from: Data(repeating: 7, count: 32).base64EncodedString())?.count, 32)
+        for bad in [" ", "abc", Data(repeating: 7, count: 31).base64EncodedString()] {
+            XCTAssertThrowsError(try UpdateCore.publicKey(from: bad), bad)
+        }
+        let signature = Data(repeating: 9, count: 64)
+        XCTAssertEqual(try UpdateCore.signature(from: Data((signature.base64EncodedString() + "\n").utf8)), signature)
+        for bad in [Data(), signature, Data("Not Found".utf8), Data(repeating: 9, count: 63).base64EncodedData()] {
+            XCTAssertThrowsError(try UpdateCore.signature(from: bad)) { XCTAssertEqual($0 as? UpdateError, .badSignature) }
+        }
+    }
+
+    // MARK: Yeniden başlatma betiği
+
+    /// Betiği sahte `open`, `pgrep` ve `defaults` ile çalıştırır. `open`, açılan uygulamanın ne yaptığını yazar.
+    private func relaunch(opening: String) throws -> (app: String?, hasBackup: Bool, opened: Int, rolledBack: String?) {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("ChessTab-betik-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: folder) }
+        let app = folder.appendingPathComponent("Chess Tab.app"), backup = folder.appendingPathComponent(".ChessTab-onceki.app")
+        for (bundle, name) in [(app, "yeni"), (backup, "eski")] {
+            try files.createDirectory(at: bundle, withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: bundle.appendingPathComponent("ad"))
+        }
+        func tool(_ name: String, _ body: String) throws {
+            let url = folder.appendingPathComponent(name)
+            try Data("#!/bin/sh\ncd '\(folder.path)'\n\(body)\n".utf8).write(to: url)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        try tool("open", "echo x >> acilis\n[ \"$(cat \"$1/ad\")\" = eski ] && exit 0\n" + opening)
+        try tool("pgrep", "[ -e calisiyor ]")
+        try tool("defaults", "if [ \"$1\" = read ]; then cat \"$3\"; else printf %s \"$5\" > \"$3\"; fi")
+        var script = UpdateCore.relaunchScript
+        for name in ["open", "pgrep", "defaults"] {
+            script = script.replacingOccurrences(of: "/usr/bin/\(name) ", with: "'\(folder.path)/\(name)' ")
+        }
+        script = script.replacingOccurrences(of: "/bin/sleep 0.5", with: "/bin/sleep 0.01")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "deneme", "99999999", app.path, backup.path, "ChessTab", "alan", "1.1.0"]
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        func read(_ path: String) -> String? { try? String(contentsOf: folder.appendingPathComponent(path), encoding: .utf8) }
+        XCTAssertFalse(files.fileExists(atPath: folder.appendingPathComponent(".ChessTab-acilmayan.app").path))
+        return (read("Chess Tab.app/ad"), files.fileExists(atPath: backup.path),
+                (read("acilis") ?? "").split(separator: "\n").count, read(UpdateCore.rolledBackKey))
+    }
+
+    func testRelaunchRemovesBackupAfterConfirmation() throws {
+        // Açıldı ve onayladı; ikinci durumda kullanıcı hemen kapattı ama çıkarken onay yazıldı
+        for opening in ["touch calisiyor; printf 1.1.0 > \(UpdateCore.confirmedKey)", "printf 1.1.0 > \(UpdateCore.confirmedKey)"] {
+            let end = try relaunch(opening: opening)
+            XCTAssertEqual(end.app, "yeni")
+            XCTAssertFalse(end.hasBackup)
+            XCTAssertEqual(end.opened, 1)
+            XCTAssertNil(end.rolledBack)
+        }
+    }
+
+    func testRelaunchKeepsRunningButUnconfirmedVersion() throws {
+        let end = try relaunch(opening: "touch calisiyor; printf 1.0.0 > \(UpdateCore.confirmedKey)")
+        XCTAssertEqual(end.app, "yeni")
+        XCTAssertTrue(end.hasBackup)
+        XCTAssertNil(end.rolledBack)
+    }
+
+    func testRelaunchRestoresOldVersionWhenNewOneNeverRuns() throws {
+        // Açılır açılmaz çöküyor; ikinci durumda hiç açılamıyor
+        for (opening, count) in [("exit 0", 3), ("exit 1", 11)] {
+            let end = try relaunch(opening: opening)
+            XCTAssertEqual(end.app, "eski")
+            XCTAssertFalse(end.hasBackup)
+            XCTAssertEqual(end.opened, count)
+            XCTAssertEqual(end.rolledBack, "1.1.0")
+        }
     }
 }

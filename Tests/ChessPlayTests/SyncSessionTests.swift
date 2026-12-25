@@ -304,21 +304,88 @@ import XCTest
     // MARK: Sonuç ve defter
     func testResultIsCountedOnce() async {
         let a = makeStore("a", thinking: 30...31), b = makeStore("b", thinking: 30...31)
-        XCTAssertTrue(a.load(fen: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"))
+        var match = Match(game: Game(startFEN: Position.startFEN, uciMoves: ["e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6"])!,
+                          playerColor: .white, opponentID: a.opponent.id, startedAt: Date())
+        match.trail = [EditKind.start.newID()]
+        XCTAssertTrue(a.apply(SyncGame(match)))
         let (_, one, two) = pair(a, b)
-        XCTAssertEqual(b.game.startFEN, a.game.startFEN)
+        XCTAssertEqual(b.game.moves, a.game.moves)
         let events = record(b)
-        play(a, "a1a8"); pump([one, two])
+        play(a, "h5f7"); pump([one, two])
         XCTAssertEqual(events(), [.check, .win])
         for s in [a, b] { XCTAssertEqual(s.stats.wins, 1); XCTAssertEqual(s.result, .checkmate(winner: .white)); XCTAssertGreaterThan(s.evaluation, 90_000) }
         b.undo(); pump([one, two]); XCTAssertNil(a.result)
-        play(b, "a1a8"); pump([one, two])
+        XCTAssertEqual(a.helpCount, 1, "Yardım diğer Mac'e de geçer")
+        play(b, "h5f7"); pump([one, two])
         XCTAssertEqual(a.stats.games, 1); XCTAssertEqual(a.stats, b.stats)
         XCTAssertTrue(one.session.isSettled && two.session.isSettled)
         b.resetStats(); pump([one, two])
         XCTAssertEqual(a.stats, PlayerStats())
         b.newGame(color: .white, opponent: Opponent.all[0]); pump([one, two])
         XCTAssertEqual(a.stats, PlayerStats()); XCTAssertNil(a.result)
+    }
+
+    func testOpponentSurvivesPuzzleDuringSync() async {
+        let a = makeStore("a", thinking: 30...31), b = makeStore("b", thinking: 30...31)
+        let (relay, one, two) = pair(a, b)
+        b.startPuzzle(PuzzleLibrary.all[0])
+        a.newGame(color: .white, opponent: Opponent.with(id: "ogretmen")); play(a, "e2e4"); pump([one, two])
+        b.exitPuzzle(); pump([one, two])
+        XCTAssertEqual(b.opponent.id, "ogretmen"); XCTAssertEqual(a.syncGame, b.syncGame)
+        let puts = relay.puts
+        pump([one, two]); XCTAssertEqual(relay.puts, puts)
+    }
+
+    /// Eski sürümün yanlış yazdığı rakip: iki Mac aynı değişiklikte ayrı alanlarla kalsa da yazışma biter.
+    func testSameEditWithDifferentFieldsSettles() async throws {
+        let a = makeStore("a", thinking: 30...31), b = makeStore("b", thinking: 30...31)
+        let (relay, one, two) = pair(a, b)
+        play(a, "e2e4"); pump([one, two])
+        one.disconnect()
+        var payload = try XCTUnwrap(relay.current())
+        payload.game.opponentID = "saatci"
+        relay.rev += 1; relay.blob = try payload.encoded()
+        two.disconnect(); two.connect(); one.connect()
+        pump([one, two])
+        XCTAssertEqual(a.opponent.id, "saatci"); XCTAssertEqual(b.opponent.id, "saatci")
+        XCTAssertTrue(one.session.isSettled && two.session.isSettled)
+        XCTAssertEqual(a.syncGame, b.syncGame)
+    }
+
+    /// 1.0.0 defteri tanımaz; ona dönüp yeniden güncellemek geçmişi ikiye katlamamalı.
+    func testDowngradeDoesNotDoubleTheLedger() async throws {
+        let a = makeStore("a", thinking: 30...31), b = makeStore("b", thinking: 30...31)
+        let (relay, one, two) = pair(a, b)
+        var stats = PlayerStats()
+        for _ in 0..<4 { _ = stats.record(score: 1, against: Opponent.all[0], rated: true) }
+        a.merge(SyncLedger(migrating: stats, device: "eski", now: Date())); pump([one, two])
+        XCTAssertEqual(b.stats.wins, 4)
+        b.saveNow(); two.close()
+        // 1.0.0'ın yazdığı dosya: defter ve cihaz alanları yok.
+        let url = StateFile(directory: root.appendingPathComponent("b")).url
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        for key in ["ledger", "device", "syncBase"] { old[key] = nil }
+        try JSONSerialization.data(withJSONObject: old).write(to: url)
+        let again = makeStore("b", thinking: 30...31)
+        XCTAssertEqual(again.stats.wins, 4)
+        let three = FakeClient(relay: relay, store: again, sharing: false)
+        three.connect(); pump([one, three])
+        XCTAssertEqual(again.stats.wins, 4); XCTAssertEqual(a.stats.wins, 4)
+    }
+
+    func testHostileNumbersAreClamped() async throws {
+        let a = makeStore("a", thinking: 30...31)
+        play(a, "e2e4")
+        let text = String(decoding: try a.syncPayload.encoded(), as: UTF8.self)
+        for key in ["\"s\":", "\"u\":"] {
+            for value in [Int.max, Int.min] {
+                let start = try XCTUnwrap(text.range(of: key)?.upperBound), end = text[start...].firstIndex { $0 == "," || $0 == "}" }!
+                let payload = try SyncPayload(data: Data(text.replacingCharacters(in: start..<end, with: "\(value)").utf8))
+                let b = makeStore("b\(key)\(value)", thinking: 30...31)
+                XCTAssertTrue(b.apply(payload.game))
+                _ = b.syncPayload; _ = b.pgn; b.undo()
+            }
+        }
     }
 
     func testPuzzleIsNotDisturbed() async {
@@ -463,7 +530,7 @@ import XCTest
             XCTAssertEqual(recorded.count, Set(recorded).count, "Maç iki kez yazıldı")
             XCTAssertEqual(stores[0].stats.games, recorded.count)
             let last = stores[0].syncGame
-            if last.isFinished, last.declared == nil { XCTAssertTrue(recorded.contains(last.id), "Son maç deftere geçmedi") }
+            if last.isFinished, last.declared == nil, last.startFEN == Position.startFEN { XCTAssertTrue(recorded.contains(last.id), "Son maç deftere geçmedi") }
             XCTAssertLessThan(relay.puts, 1_500)
             finishedTotal += finished.count
             clients.forEach { $0.close() }

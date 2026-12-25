@@ -27,6 +27,16 @@ struct Timing: Sendable {
     var hint = 0.8
     /// Cevabı hesaplaması gereken Mac'e tanınan süre
     var takeover = 12.0
+    /// Başarısız kaydın yeniden deneneceği ara
+    var saveRetry = 20.0
+}
+
+/// Yeni bir maça başlamanın süren maça etkisi
+public enum Abandonment: Sendable, Hashable {
+    /// Maç sayılmadan silinir.
+    case discarded
+    /// Oyuncu açıkça kaybediyor; bırakmak terk etmek sayılır.
+    case loss
 }
 
 /// Arka plandaki aramayı durdurur. İptal ana aktörde verilir; bu yüzden iptal edilen işin
@@ -74,6 +84,12 @@ private final class CancelToken: @unchecked Sendable {
     public private(set) var result: GameResult?
     /// Biten maçın puana etkisi; puansızsa veya maç sürüyorsa nil
     public private(set) var ratingChange: Int?
+    /// Bu maçta alınan yardım: ipucu ve geri alma
+    public private(set) var helpCount = 0
+    /// Kayıtla ilgili, oyuncunun bilmesi gereken bir sorun; yoksa nil
+    public private(set) var storageNotice: String?
+    /// Günün bulmacasının çözüldüğü gün aralıkları
+    private var solvedDays: [[Int]] = []
 
     // MARK: Türetilenler
     public var ply: Int { viewedPly ?? game.moves.count }
@@ -86,7 +102,13 @@ private final class CancelToken: @unchecked Sendable {
     public var canUndo: Bool { isDuel ? false : isPuzzle ? !game.moves.isEmpty : undoCount > 0 }
     /// Oyuncunun isabeti; yeterli veri yoksa nil
     public var accuracy: Double? {
-        reviews.count < 3 ? nil : Coach.accuracy(losses: reviews.sorted { $0.key < $1.key }.map(\.value.loss))
+        // Tek yasal hamle ustalık göstermez.
+        let judged = reviews.filter { game.moves.indices.contains($0.key) && game.positions[$0.key].legalMoves().count > 1 }
+        guard judged.count >= 3 else { return nil }
+        let sign = playerColor == .white ? 1 : -1
+        return Coach.accuracy(of: judged.sorted { $0.key < $1.key }.map { _, review in
+            (review.loss, Coach.winProbability(review.evaluation * sign) + review.loss / 100)
+        })
     }
     /// Gösterilen konuma götüren son oyuncu hamlesinin dizini (rakibin cevabı ekrandayken bir önceki hamle)
     public var displayedReviewIndex: Int? {
@@ -96,7 +118,39 @@ private final class CancelToken: @unchecked Sendable {
     /// `displayedReviewIndex` hamlesinin koç yorumu
     public var displayedReview: MoveReview? { displayedReviewIndex.flatMap { reviews[$0] } }
     public var dailyPuzzle: Puzzle { PuzzleLibrary.daily(day: today) }
-    public var isDailySolved: Bool { stats.lastPuzzleDay == today }
+    public var isDailySolved: Bool { solvedDays.contains { $0[0] <= today && today <= $0[1] } }
+
+    /// Bugün geçerli olan bulmaca serisi. `stats` gece yarısından sonra bir süre dünden kalabilir.
+    public var puzzleStreak: Int {
+        guard let run = solvedDays.last(where: { $0[0] <= today }), run[1] >= today - 1 else { return 0 }
+        return run[1] - run[0] + 1
+    }
+
+    /// Biten maçın deftere neden işlenmediği ya da puanı neden değiştirmediği; olağan durumda nil
+    public var resultNote: String? {
+        guard !isPuzzle, !isDuel, let result else { return nil }
+        if !isStandard(game) { return "Kendi konumundan başladığı için deftere yazılmadı." }
+        guard let ratingChange else {
+            return ledger.contains(gameID) ? "Bu oyun ilk bitişiyle deftere geçti." : "Çok kısa sürdüğü için deftere yazılmadı."
+        }
+        if helpCount > Self.freeHelps, ratingChange == 0, result.winner != playerColor.opposite {
+            return "Birden çok yardım aldığın için puan kazandırmadı."
+        }
+        return result.winner == playerColor && helpCount == 0 ? "Hiç yardım almadan kazandın." : nil
+    }
+
+    /// Yeni maç başlatılırsa masadaki (ya da bulmaca ardında bekleyen) maça ne olacağı; kaybedilecek bir şey yoksa nil
+    public var abandonment: Abandonment? {
+        guard !isDuel else { return nil }
+        let match = parkedMatch ?? currentMatch
+        guard match.game.result == nil, !match.game.moves.isEmpty else { return nil }
+        let score = match.playerColor == .white ? match.evaluation : -match.evaluation
+        let isCounted = isStandard(match.game) && !ledger.contains(match.id)
+        return isCounted && playerMoves(in: match) >= 2 && score <= -400 ? .loss : .discarded
+    }
+
+    /// Puan kazancını düşürmeyen yardım sayısı
+    static let freeHelps = 1
 
     /// Gerçek rakiple oynanan masa. Motor, koç, ipucu, geri alma, konuşma, defter ve kayıt kapalıdır; hamleler `DuelSession`dan gelir.
     @ObservationIgnored public let isDuel: Bool
@@ -124,7 +178,13 @@ private final class CancelToken: @unchecked Sendable {
     @ObservationIgnored private var updatedAt = 0
     @ObservationIgnored private var writer = ""
     /// Bulmaca süresince bekletilen maç
-    @ObservationIgnored private var parkedMatch: Match?
+    private var parkedMatch: Match?
+    /// Açık bulmaca günün bulmacası olarak başladıysa o gün
+    @ObservationIgnored private var puzzleDay: Int?
+    /// Rakibin son replikleri; hemen yinelenmesinler
+    @ObservationIgnored private var recentLines: [String] = []
+    @ObservationIgnored private var saveRetryTask: Task<Void, Never>?
+    @ObservationIgnored private var isSaveFailing = false
 
     @ObservationIgnored private var thinking: CancelToken?
     @ObservationIgnored private var analysis: CancelToken?
@@ -217,6 +277,12 @@ private final class CancelToken: @unchecked Sendable {
         say(.greeting)
     }
 
+    /// FEN'in yüklenememe nedeni; yüklenebiliyorsa nil
+    public static func problem(withFEN fen: String) -> String? {
+        guard let position = Position(fen: fen) else { return "Panoda geçerli bir FEN konumu bulunamadı." }
+        return Game(position: position).result == nil ? nil : "Panodaki konumda oyun zaten bitmiş."
+    }
+
     /// Panodan FEN yükler; geçersizse false. Oyuncu, sırası gelen taraf olur.
     @discardableResult public func load(fen: String) -> Bool {
         guard let position = Position(fen: fen) else { return false }
@@ -229,6 +295,11 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     private func begin(_ match: Match, against opponent: Opponent) {
+        if abandonment == .loss {
+            var lost = parkedMatch ?? currentMatch
+            lost.game.resign(lost.playerColor)
+            _ = recordResult(of: lost)
+        }
         stopEverything()
         silence()
         // İz maçtan maça sürer: yeni oyun da öncekinden türemiş bir değişikliktir.
@@ -236,7 +307,7 @@ private final class CancelToken: @unchecked Sendable {
         match.trail = (parkedMatch ?? currentMatch).trail
         parkedMatch = nil
         adopt(match, opponent: opponent)
-        note(.player)
+        note(.start)
         save()
         emit(.started)
         beginTurn()
@@ -270,6 +341,9 @@ private final class CancelToken: @unchecked Sendable {
     private var acceptsDraw: Bool {
         let score = playerColor == .white ? -evaluation : evaluation
         if score <= -200 { return true }
+        // Kimsenin ilerleyemediği ölü denge: usta da uzatmaz.
+        let isQuiet = game.position.halfmoveClock >= 30 || game.position.board.compactMap({ $0 }).count <= 8
+        if game.moves.count >= 40, isQuiet, abs(score) <= 20 { return true }
         let tolerance = max(-60, 60 - opponent.rating / 20)
         return game.moves.count >= 30 && score <= tolerance
     }
@@ -288,7 +362,7 @@ private final class CancelToken: @unchecked Sendable {
         stopEverything()
         viewedPly = nil
         changeGame { $0.undo(count) }
-        note(.player)
+        noteHelp()
         ratingChange = nil
         reviews = reviews.filter { $0.key < game.moves.count }
         pendingReviews = pendingReviews.filter { $0 < game.moves.count }
@@ -604,15 +678,21 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     /// Biten maçı deftere işler, puan değişimini döndürür. Birkaç hamle bile oynanmadan bırakılan oyun sayılmaz.
+    /// Oyuncunun kurduğu konumdan başlayan maçlar da deftere girmez.
     private func recordResult(of match: Match) -> Int? {
-        guard let result = match.game.result else { return nil }
-        let playerMoves = match.game.positions.dropLast().filter { $0.sideToMove == match.playerColor }.count
-        guard match.game.declared == nil || playerMoves >= 2 else { return nil }
+        guard let result = match.game.result, isStandard(match.game) else { return nil }
+        guard match.game.declared == nil || playerMoves(in: match) >= 2 else { return nil }
         let score = result.winner.map { $0 == match.playerColor ? 1.0 : 0.0 } ?? 0.5
         let change = ledger.record(id: match.id, score: score, against: Opponent.with(id: match.opponentID),
-                                   rated: match.game.startFEN == Position.startFEN, device: deviceID, now: now())
+                                   isAssisted: match.helpCount > Self.freeHelps, device: deviceID, now: now())
         refreshStats()
         return change
+    }
+
+    private func isStandard(_ game: Game) -> Bool { game.startFEN == Position.startFEN }
+
+    private func playerMoves(in match: Match) -> Int {
+        match.game.positions.dropLast().filter { $0.sideToMove == match.playerColor }.count
     }
 
     /// Süren düşünme, ön hamle, ipucu, seçim ve zamanlayıcıları bırakır.
@@ -694,6 +774,8 @@ private final class CancelToken: @unchecked Sendable {
             isHinting = false
             guard isPlayerTurn, let move, game.position.isLegal(move) else { break }
             hint = move
+            noteHelp()
+            save()
             emit(.hint)
             say(.hint, minor: true)
         case .review(let index, let review):
@@ -728,14 +810,17 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     // MARK: Bulmaca
-    public func startPuzzle(_ puzzle: Puzzle) { startPuzzle(puzzle, moves: []) }
+    public func startPuzzle(_ puzzle: Puzzle) {
+        startPuzzle(puzzle, moves: [], day: puzzle.id == dailyPuzzle.id ? today : nil)
+    }
 
-    private func startPuzzle(_ puzzle: Puzzle, moves: [String]) {
+    private func startPuzzle(_ puzzle: Puzzle, moves: [String], day: Int?) {
         guard let puzzleGame = Game(startFEN: puzzle.fen, uciMoves: moves) else { return }
         stopEverything()
         silence()
         if !isPuzzle { parkedMatch = currentMatch }
         mode = .puzzle(puzzle)
+        puzzleDay = day
         puzzleStatus = .solving
         viewedPly = nil
         playerColor = puzzleGame.positions[0].sideToMove
@@ -763,7 +848,12 @@ private final class CancelToken: @unchecked Sendable {
         if isMate || (isExpected && index + 1 >= puzzle.solution.count) {
             puzzleStatus = .solved
             ledger.recordPuzzle(puzzle.id)
-            if puzzle.id == dailyPuzzle.id { ledger.recordDaily(day: today) }
+            // Gece yarısından önce başlanan bulmaca kendi gününe yazılır.
+            if puzzle.id == dailyPuzzle.id {
+                ledger.recordDaily(day: today)
+            } else if let day = puzzleDay, day == today - 1 {
+                ledger.recordDaily(day: day)
+            }
             refreshStats()
         } else if !isExpected {
             puzzleStatus = .wrong
@@ -805,7 +895,8 @@ private final class CancelToken: @unchecked Sendable {
         guard isPuzzle, let match = parkedMatch else { return }
         stopEverything()
         parkedMatch = nil
-        adopt(match, opponent: opponent)
+        // Bulmaca sürerken diğer Mac'ten başka rakipli bir maç gelmiş olabilir.
+        adopt(match, opponent: Opponent.with(id: match.opponentID))
         save()
         resume()
     }
@@ -826,10 +917,16 @@ private final class CancelToken: @unchecked Sendable {
     /// `minor` replikler ekrandaki balonu bölmez. `fallback` varsa rakip susamaz.
     private func say(_ event: OpponentEvent, minor: Bool = false, fallback: String? = nil) {
         guard !isPuzzle, !isDuel, settings.chatterOn || fallback != nil, !minor || speech == nil,
-              let line = opponent.line(for: event, seed: .random(in: .min ... .max)) ?? fallback else { return }
+              let line = opponent.line(for: event, seed: .random(in: .min ... .max), context: lineContext, avoiding: recentLines) ?? fallback
+        else { return }
         speech = line
+        recentLines = (recentLines + [line]).suffix(6)
         speechTask?.cancel()
         speechTask = later(timing.speech) { $0.speech = nil }
+    }
+
+    private var lineContext: LineContext {
+        LineContext(plies: game.moves.count, isMaterialLost: lastPlayerMoveIndex.map { Coach.leavesMaterial(in: game, at: $0) } ?? false)
     }
 
     private func silence() {
@@ -848,6 +945,7 @@ private final class CancelToken: @unchecked Sendable {
     private func refreshStats() {
         let fresh = ledger.stats(today: today)
         if fresh != stats { stats = fresh }
+        if solvedDays != ledger.days { solvedDays = ledger.days }
     }
 
     // MARK: Senkron
@@ -856,6 +954,12 @@ private final class CancelToken: @unchecked Sendable {
         trail = trail.suffix(SyncGame.trailLimit - 1) + [kind.newID()]
         updatedAt = max(updatedAt, milliseconds(now()))
         writer = deviceID
+    }
+
+    /// Yardımın izi de senkronla taşınır: ötekiler sayıyı izden çıkarır.
+    private func noteHelp() {
+        helpCount += 1
+        note(.help)
     }
 
     var syncGame: SyncGame { SyncGame(parkedMatch ?? currentMatch) }
@@ -913,6 +1017,7 @@ private final class CancelToken: @unchecked Sendable {
         if match.game.result != nil {
             match.ratingChange = ledger.ratingChange(of: match.id) ?? (isSameGame && match.game == old.game ? old.ratingChange : nil)
         }
+        match.helpCount = max(match.helpCount, isSameGame ? old.helpCount : 0)
         match.manualFlip = isSameGame && match.playerColor == old.playerColor && old.manualFlip
         // Gerisini bu Mac'in kendi çözümlemesi tamamlar.
         match.evaluation = isSameGame ? old.evaluation : match.reviews.max { $0.key < $1.key }?.value.evaluation ?? 0
@@ -923,7 +1028,7 @@ private final class CancelToken: @unchecked Sendable {
         if parkedMatch != nil {
             parkedMatch = match
             save()
-        } else if isSameGame, match.game == old.game {
+        } else if isSameGame, match.game == old.game, match.playerColor == old.playerColor, match.opponentID == old.opponentID {
             adoptDetails(of: match)
             save()
             // Sırayı bekleyen bu Mac artık yazan taraf olabilir.
@@ -948,7 +1053,7 @@ private final class CancelToken: @unchecked Sendable {
     private func place(_ match: Match, over old: Match) {
         let held = (selected: selected, premove: premove, viewed: viewedPly)
         let before = old.game, after = match.game
-        let isSameGame = match.id == old.id
+        let isSameGame = match.id == old.id && match.playerColor == old.playerColor && match.opponentID == old.opponentID
         let extra = isSameGame && before.result == nil && before.startFEN == after.startFEN && after.moves.starts(with: before.moves)
             ? after.moves.dropFirst(before.moves.count) : []
         stopEverything()
@@ -985,6 +1090,7 @@ private final class CancelToken: @unchecked Sendable {
     private func adoptDetails(of match: Match) {
         reviews = match.reviews
         ratingChange = match.ratingChange
+        helpCount = match.helpCount
         startedAt = match.startedAt
         trail = match.trail
         updatedAt = match.updatedAt
@@ -1016,6 +1122,7 @@ private final class CancelToken: @unchecked Sendable {
         m.manualFlip = manualFlip
         m.counted = ledger.contains(gameID)
         m.ratingChange = ratingChange
+        m.helpCount = helpCount
         m.id = gameID
         m.trail = trail
         m.updatedAt = updatedAt
@@ -1048,24 +1155,50 @@ private final class CancelToken: @unchecked Sendable {
         var progress: PuzzleProgress?
         if case .puzzle(let puzzle) = mode, puzzleStatus != .solved {
             let moves = puzzleStatus == .wrong ? game.moves.dropLast() : game.moves[...]
-            progress = PuzzleProgress(id: puzzle.id, moves: moves.map(\.uci))
+            progress = PuzzleProgress(id: puzzle.id, moves: moves.map(\.uci), day: puzzleDay)
         }
-        file.save(SavedState(match: parkedMatch ?? currentMatch, puzzle: progress, stats: stats, ledger: ledger,
-                             device: DeviceIdentity(id: deviceID, host: hostTag), syncBase: syncBase))
+        let state = SavedState(match: parkedMatch ?? currentMatch, puzzle: progress, stats: stats, ledger: ledger,
+                               device: DeviceIdentity(id: deviceID, host: hostTag), syncBase: syncBase)
+        file.save(state) { [weak self] error in
+            Task { @MainActor [weak self] in self?.saved(error) }
+        }
         onChange?()
     }
 
+    /// Yazılamayan kayıt panelde söylenir ve aralıklarla yeniden denenir.
+    private func saved(_ error: Error?) {
+        guard let error else {
+            guard isSaveFailing else { return }
+            isSaveFailing = false
+            saveRetryTask?.cancel()
+            storageNotice = nil
+            return
+        }
+        isSaveFailing = true
+        storageNotice = "Oyun kaydedilemiyor: \(error.localizedDescription)"
+        saveRetryTask?.cancel()
+        saveRetryTask = later(timing.saveRetry) { $0.save() }
+    }
+
+    /// Oyuncu uyarıyı okudu; kayıt hâlâ başarısızsa uyarı sonraki denemede geri gelir.
+    public func dismissStorageNotice() { storageNotice = nil }
+
     private func restore() {
-        guard let state = file.load() else { return }
-        if let device = state.device, device.host == nil || hostTag == nil || device.host == hostTag { deviceID = device.id }
-        ledger = state.ledger ?? SyncLedger(migrating: state.stats ?? PlayerStats(), device: deviceID, now: now())
+        let loaded = file.load(now: now())
+        storageNotice = loaded.notice
+        guard let state = loaded.state else { return }
+        // 1.0.0'a dönülüp gelindiyse kimlik kayıtta yoktur ama yanındaki dosyada durur.
+        let known = state.device ?? loaded.device
+        if let device = known, device.host == nil || hostTag == nil || device.host == hostTag { deviceID = device.id }
+        let isDowngraded = state.device == nil && deviceID == loaded.device?.id
+        ledger = state.ledger ?? SyncLedger(migrating: state.stats ?? PlayerStats(), device: deviceID, isProvisional: isDowngraded, now: now())
         syncBase = state.syncBase
         refreshStats()
         guard let match = state.match else { return }
         if state.ledger == nil, match.counted { ledger.markCounted(match.id, device: deviceID) }
         adopt(match, opponent: Opponent.with(id: match.opponentID))
         if let progress = state.puzzle, let puzzle = PuzzleLibrary.all.first(where: { $0.id == progress.id }) {
-            startPuzzle(puzzle, moves: progress.moves)
+            startPuzzle(puzzle, moves: progress.moves, day: progress.day)
         }
     }
 }

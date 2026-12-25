@@ -49,7 +49,7 @@ import SwiftUI
                     }
                 }
             }
-            BoardSizePicker(size: $settings.boardSize, rows: Double(PanelMetrics.rowsHeight(settings) + PanelMetrics.padding * 2))
+            BoardSizePicker(size: $settings.preferredBoardSize, limit: settings.boardLimit)
         }
     }
 
@@ -83,7 +83,8 @@ import SwiftUI
     private var system: some View {
         SettingsCard(title: "Menü çubuğu") {
             SettingToggle("Son hamleyi göster", detail: "Simgenin yanında", isOn: $settings.showMoveInMenuBar)
-            SettingToggle("Klavye kısayolu ⌥⌘S", detail: "Her yerden açar ve kapatır", isOn: $settings.hotkeyOn)
+            SettingToggle("Klavye kısayolu \(settings.hotkey.label)", detail: "Her yerden açar ve kapatır", isOn: $settings.hotkeyOn)
+            if settings.hotkeyOn { ShortcutRecorder(settings: settings, panel: panel) }
             SettingToggle("Oturum açılınca başlat", isOn: $panel.launchAtLogin)
             if let message = panel.launchAtLoginMessage {
                 Text(message)
@@ -233,12 +234,29 @@ import SwiftUI
 
 @MainActor private struct BoardSizePicker: View {
     @Binding var size: Double
-    /// Tahta dışındaki satırların ve kenar boşluğunun yüksekliği.
-    let rows: Double
+    /// Panelin ekranına sığan en büyük kenar
+    let limit: Double
     @Environment(\.boardTheme) private var theme
     private let options: [(size: Double, name: String)] = [(320, "Küçük"), (400, "Orta"), (480, "Büyük")]
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Gap.xs) {
+            picker
+            if size > limit {
+                Text(verbatim: "Bu ekrana sığmadığı için tahta şimdilik daha küçük gösteriliyor.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Daha küçük bir seçenek de ekranı dolduruyorsa bunu seçmek bir şey değiştirmez.
+    private func isPointless(_ option: Double) -> Bool {
+        option != size && option > limit && options.contains { $0.size < option && $0.size >= limit }
+    }
+
+    private var picker: some View {
         HStack(spacing: Gap.s) {
             Text(verbatim: "Tahta")
                 .font(.system(size: 13))
@@ -247,7 +265,7 @@ import SwiftUI
                 ForEach(options, id: \.size) { option in
                     Button(option.name) { size = option.size }
                         .buttonStyle(CompactButtonStyle(prominent: option.size == size))
-                        .disabled(option.size + rows > Double(NSScreen.main?.visibleFrame.height ?? .infinity))
+                        .disabled(isPointless(option.size))
                         .accessibilityLabel("Tahta boyu: \(option.name)")
                         .accessibilityAddTraits(option.size == size ? .isSelected : [])
                 }
@@ -261,13 +279,14 @@ import SwiftUI
     let store: GameStore
     let navigate: (Screen) -> Void
     @State private var pendingFEN: String?
-    @State private var failed = false
+    @State private var problem: String?
     @Environment(\.boardTheme) private var theme
 
     var body: some View {
         SettingsCard(title: "Konum ve kayıt") {
             if let fen = pendingFEN {
-                note("Panodaki konum yüklenirse süren oyunun silinecek.")
+                note(store.abandonment == .loss ? "Panodaki konum yüklenirse kaybettiğin oyun yenilgi sayılacak."
+                                               : "Panodaki konum yüklenirse süren oyunun silinecek.")
                 HStack(spacing: Gap.s) {
                     Button("Vazgeç") { pendingFEN = nil }
                         .buttonStyle(CompactButtonStyle())
@@ -282,7 +301,7 @@ import SwiftUI
                     CopyButton(title: "PGN kopyala") { store.pgn }
                         .disabled(store.mode != .match || store.game.moves.isEmpty)
                 }
-                if failed { note("Panoda geçerli bir FEN konumu bulunamadı.") }
+                if let problem { note(problem) }
             }
         }
     }
@@ -295,19 +314,14 @@ import SwiftUI
     }
 
     private func paste() {
-        failed = false
         let text = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Position(fen: text) != nil else {
-            failed = true
-            return
-        }
-        // Bulmacadayken arkadaki maçın durumu bilinmez; sormak daha güvenli.
-        let mayLoseGame = store.mode != .match || (store.result == nil && !store.game.moves.isEmpty)
-        if mayLoseGame { pendingFEN = text } else { load(text) }
+        problem = GameStore.problem(withFEN: text)
+        guard problem == nil else { return }
+        if store.abandonment != nil { pendingFEN = text } else { load(text) }
     }
 
     private func load(_ fen: String) {
         pendingFEN = nil
-        if store.load(fen: fen) { navigate(.game) } else { failed = true }
+        if store.load(fen: fen) { navigate(.game) } else { problem = GameStore.problem(withFEN: fen) }
     }
 }

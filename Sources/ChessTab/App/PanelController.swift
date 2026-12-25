@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Tek paneli açar, kapatır, yerleştirir; sabitli ve sabitsiz davranışı ayırır.
 @MainActor final class PanelController: NSObject, NSWindowDelegate {
+    private let settings: AppSettings
     private let state: PanelState
     /// Menü çubuğu simgesinin ekran çerçevesi; görünmüyorsa nil
     private let statusFrame: @MainActor () -> NSRect?
@@ -13,6 +14,7 @@ import SwiftUI
 
     private var outsideClickMonitor: Any?
     private var appearanceLoop: ObservationLoop?
+    private var fitLoop: ObservationLoop?
     /// Kod kaynaklı taşımalar kullanıcının konumu sayılmaz.
     private var isAdjusting = false
     private var isGliding = false
@@ -22,11 +24,13 @@ import SwiftUI
     private var transition = 0
 
     init(store: GameStore, settings: AppSettings, state: PanelState, statusFrame: @escaping @MainActor () -> NSRect?) {
+        self.settings = settings
         self.state = state
         self.statusFrame = statusFrame
         panel = FloatingPanel(size: CGSize(width: 440, height: 640))
         super.init()
 
+        fitBoard()
         installContent(store: store, settings: settings)
         panel.delegate = self
         panel.onEscape = { [weak self] in self?.dismissIfUnpinned() }
@@ -37,6 +41,14 @@ import SwiftUI
 
         appearanceLoop = ObservationLoop { [weak self] in
             self?.applyTheme(BoardTheme.with(id: settings.themeID))
+        }
+        // Şerit açılıp kapandıkça ve koç satırının boyu değiştikçe
+        fitLoop = ObservationLoop { [weak self] in
+            _ = PanelMetrics.panelSize(settings, banner: state.bannerHeight)
+            // Yükseklik SwiftUI yerleşimi sürerken bildirilir; boy bir tur sonra değişir.
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.fitBoard() }
+            }
         }
 
         let workspace = NSWorkspace.shared.notificationCenter
@@ -90,7 +102,8 @@ import SwiftUI
         guard state.isVisible, !isGliding else { return }
         if state.isPinned {
             setFrame(PanelPlacement.resized(panel.frame, to: next, screens: visibleFrames))
-            if screensAreSettled { savePosition() }
+            // Geçici küçülme kullanıcının seçtiği yeri değiştirmesin.
+            if screensAreSettled, settings.boardSize == settings.preferredBoardSize { savePosition() }
         } else {
             setFrame(homeFrame())
         }
@@ -110,6 +123,9 @@ import SwiftUI
         transition += 1
         isGliding = false
         state.refreshLaunchAtLogin()
+        fitBoard()
+        // Gizli panel yeni yerleşimi ancak açılınca bildirir; yer baştan doğru hesaplansın.
+        contentSize = PanelMetrics.panelSize(settings, banner: state.bannerHeight)
         state.setVisible(true)
 
         let target = restingFrame()
@@ -165,6 +181,8 @@ import SwiftUI
     private func glideHome() {
         transition += 1
         isGliding = true
+        fitBoard()
+        contentSize = PanelMetrics.panelSize(settings, banner: state.bannerHeight)
         animate(to: homeFrame(), alpha: 1, duration: 0.32) { controller in
             controller.isGliding = false
             controller.setFrame(controller.restingFrame())
@@ -188,18 +206,40 @@ import SwiftUI
         return homeFrame()
     }
 
-    /// Simgenin altı. Simge gizliyse (çentik, tam ekran, menü çubuğu düzenleyicileri) sağ üst köşe.
     private func homeFrame() -> NSRect {
+        guard let (anchor, area) = home() else { return NSRect(origin: .zero, size: contentSize) }
+        return PanelPlacement.below(anchor: anchor, size: contentSize, visible: area)
+    }
+
+    /// Simgenin altı. Simge gizliyse (çentik, tam ekran, menü çubuğu düzenleyicileri) sağ üst köşe.
+    private func home() -> (anchor: NSRect, visible: NSRect)? {
         if let anchor = statusFrame(), let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchor) }) {
-            return PanelPlacement.below(anchor: anchor, size: contentSize, visible: screen.visibleFrame)
+            return (anchor, screen.visibleFrame)
         }
         let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else {
-            return NSRect(origin: .zero, size: contentSize)
-        }
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return nil }
         let area = screen.visibleFrame
-        let corner = NSRect(x: area.maxX, y: area.maxY, width: 0, height: 0)
-        return PanelPlacement.below(anchor: corner, size: contentSize, visible: area)
+        return (NSRect(x: area.maxX, y: area.maxY, width: 0, height: 0), area)
+    }
+
+    /// Panelin durduğu ya da açılacağı ekranın görünür alanı
+    private var panelArea: NSRect? {
+        if state.isPinned {
+            let saved = state.savedTopLeft.map {
+                NSRect(x: $0.x, y: $0.y - contentSize.height, width: contentSize.width, height: contentSize.height)
+            }
+            if let frame = state.isVisible ? panel.frame : saved,
+               let area = PanelPlacement.bestScreen(for: frame, in: visibleFrames) { return area }
+        }
+        return home()?.visible
+    }
+
+    /// Tahtayı ekrana sığan en büyük boya indirir. Yeni boyutu yerleşimden sonra `contentResized` alır.
+    /// Daralan panelde şerit yazısı ancak uzar, genişleyende ancak kısalır; bu yüzden boy ileri geri gidip gelmez.
+    private func fitBoard() {
+        guard let area = panelArea else { return }
+        let rest = PanelMetrics.panelSize(settings, banner: state.bannerHeight).height - CGFloat(settings.boardSize)
+        settings.fitBoard(height: area.height - PanelPlacement.gap - PanelPlacement.margin, rest: rest)
     }
 
     private func setFrame(_ frame: NSRect) {
@@ -245,6 +285,15 @@ import SwiftUI
         if state.isPinned, state.isVisible, !isAdjusting, screensAreSettled { savePosition() }
     }
 
+    /// Sabitli panel başka ekrana taşındı; tahta sürükleme bitince o ekrana uydurulur.
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard state.isVisible else { return }
+        Task { [weak self] in
+            while NSEvent.pressedMouseButtons != 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            self?.fitBoard()
+        }
+    }
+
     private var screensAreSettled: Bool { NSScreen.screens.map(\.frame) == settledScreens }
 
     @objc private func applicationActivated(_ notification: Notification) {
@@ -257,12 +306,14 @@ import SwiftUI
     /// Ekran takılıp çıkarılınca kayıtlı yer yeniden denenir; kayıt değişmez.
     @objc private func screensChanged(_ notification: Notification) {
         if state.isVisible, !isGliding { setFrame(restingFrame()) }
+        fitBoard()
         // AppKit pencereyi bu bildirimden sonra da taşıyabilir.
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let self else { return }
             self.settledScreens = NSScreen.screens.map(\.frame)
             if self.state.isVisible, !self.isGliding { self.setFrame(self.restingFrame()) }
+            self.fitBoard()
         }
     }
 

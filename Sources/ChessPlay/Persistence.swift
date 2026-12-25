@@ -12,6 +12,8 @@ struct Match: Codable, Sendable {
     /// Sonuç istatistiğe işlendi; geri alınıp yeniden bitse de bir daha sayılmaz.
     var counted = false
     var ratingChange: Int?
+    /// İpucu ve geri alma sayısı
+    var helpCount = 0
     var startedAt: Date
     /// Senkron: maçın kimliği, yapılan değişikliklerin izi, son değişikliğin anı (ms) ve cihazı
     var id = Base32.random(12)
@@ -27,7 +29,7 @@ struct Match: Codable, Sendable {
 
     private enum Keys: String, CodingKey {
         case startFEN, moves, declared, playerColor, opponentID, reviews, evaluation, manualFlip, counted, ratingChange, startedAt
-        case id, trail, updatedAt, writer
+        case id, trail, updatedAt, writer, helpCount
     }
 
     func encode(to encoder: Encoder) throws {
@@ -47,6 +49,7 @@ struct Match: Codable, Sendable {
         try c.encode(trail, forKey: .trail)
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encode(writer, forKey: .writer)
+        try c.encode(helpCount, forKey: .helpCount)
     }
 
     /// Konum, hamleler ve renk zorunludur; diğer alanlar bozuksa varsayılana döner.
@@ -70,6 +73,7 @@ struct Match: Codable, Sendable {
         trail = (try? c.decode([String].self, forKey: .trail)) ?? []
         updatedAt = (try? c.decode(Int.self, forKey: .updatedAt)) ?? milliseconds(startedAt)
         writer = (try? c.decode(String.self, forKey: .writer)) ?? ""
+        helpCount = max(0, (try? c.decode(Int.self, forKey: .helpCount)) ?? 0)
     }
 }
 
@@ -77,10 +81,12 @@ struct Match: Codable, Sendable {
 struct PuzzleProgress: Codable, Sendable {
     var id: Int
     var moves: [String]
+    /// Günün bulmacası olarak başladıysa o gün
+    var day: Int?
 }
 
 /// Defterdeki bölümün sahibi. `host` başka bir Mac'i gösteriyorsa kayıt kopyalanmıştır.
-struct DeviceIdentity: Codable, Sendable {
+struct DeviceIdentity: Codable, Sendable, Equatable {
     var id: String
     var host: String?
 }
@@ -113,17 +119,39 @@ struct SavedState: Codable, Sendable {
         device = try? c.decode(DeviceIdentity.self, forKey: .device)
         syncBase = try? c.decode(String.self, forKey: .syncBase)
     }
+
+    /// Dosyada bulunan ama okunamayan bir bölüm var mı
+    func isIncomplete(comparedTo data: Data) -> Bool {
+        guard let keys = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) else { return true }
+        return (match == nil && keys["match"] != nil) || (ledger == nil && keys["ledger"] != nil) || (stats == nil && keys["stats"] != nil)
+    }
 }
 
-/// state.json ve yedeği. Yazmalar arka planda, istek sırasıyla ve atomiktir.
+/// state.json ve yedekleri. Yazmalar arka planda, istek sırasıyla ve atomiktir.
 final class StateFile: Sendable {
+    struct Loaded {
+        var state: SavedState?
+        /// 1.0.0'ın tanımadığı, bu yüzden silmediği ayrı dosyadaki kimlik
+        var device: DeviceIdentity?
+        /// Okunamayan bir dosya kenara ayrıldıysa oyuncuya söylenecek söz
+        var notice: String?
+    }
+
     let url: URL
+    /// Son kaydın eşi: yarım kalan ya da bozulan ana dosyanın yerine geçer.
     let backupURL: URL
+    /// En az bir gün önceki hal: yanlış ama okunabilir bir kayıt iki dosyaya birden yazılmışsa elde bu kalır.
+    let dailyURL: URL
+    let deviceURL: URL
+    private let directory: URL
     private let queue = DispatchQueue(label: "ChessTab.kayit", qos: .userInitiated)
 
     init(directory: URL) {
+        self.directory = directory
         url = directory.appendingPathComponent("state.json")
         backupURL = directory.appendingPathComponent("state.backup.json")
+        dailyURL = directory.appendingPathComponent("state.gunluk.json")
+        deviceURL = directory.appendingPathComponent("cihaz.json")
     }
 
     static var defaultDirectory: URL {
@@ -132,29 +160,74 @@ final class StateFile: Sendable {
         return base.appendingPathComponent("ChessTab", isDirectory: true)
     }
 
-    /// Ana dosyada okunamayan bölüm yedekten tamamlanır.
-    func load() -> SavedState? {
-        let found = [url, backupURL].compactMap { u in
-            (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(SavedState.self, from: $0) }
+    /// Ana dosyada okunamayan bölüm yedeklerden tamamlanır; okunamayan dosyanın kendisi kenara ayrılır.
+    func load(now: Date = Date()) -> Loaded {
+        var loaded = Loaded()
+        loaded.device = (try? Data(contentsOf: deviceURL)).flatMap { try? JSONDecoder().decode(DeviceIdentity.self, from: $0) }
+        var found: [SavedState] = [], isDamaged = false
+        for file in [url, backupURL, dailyURL] {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            let state = try? JSONDecoder().decode(SavedState.self, from: data)
+            if let state { found.append(state) }
+            guard file == url else { continue }
+            if let state, state.version > SavedState.currentVersion {
+                setAside(file, as: "surum\(state.version)", now: now)
+            } else if state.map({ $0.isIncomplete(comparedTo: data) }) ?? true {
+                setAside(file, as: "bozuk", now: now)
+                isDamaged = true
+            }
         }
-        guard var state = found.first else { return nil }
+        guard var state = found.first else {
+            if isDamaged { loaded.notice = "Kayıt dosyası okunamadı; yeni bir defter açıldı. Eski dosya veri klasöründe duruyor." }
+            return loaded
+        }
         if state.match == nil, let other = found.first(where: { $0.match != nil }) {
             state.match = other.match; state.puzzle = other.puzzle
         }
         if state.stats == nil, state.ledger == nil, let other = found.first(where: { $0.stats != nil || $0.ledger != nil }) {
             state.stats = other.stats; state.ledger = other.ledger; state.device = state.device ?? other.device
         }
-        return state
+        if isDamaged { loaded.notice = "Kayıt dosyasının bir bölümü okunamadı; kalanı ve yedekler kullanıldı." }
+        loaded.state = state
+        return loaded
     }
 
-    func save(_ state: SavedState) {
-        queue.async { [url, backupURL] in
-            guard let data = try? JSONEncoder().encode(state) else { return }
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            // Yedek ancak ana dosya sağlam yazıldıysa yenilenir.
-            guard (try? data.write(to: url, options: .atomic)) != nil else { return }
-            try? data.write(to: backupURL, options: .atomic)
+    private func setAside(_ file: URL, as reason: String, now: Date) {
+        let stamp = Int(now.timeIntervalSince1970)
+        try? FileManager.default.copyItem(at: file, to: directory.appendingPathComponent("state.\(reason)-\(stamp).json"))
+        // Her açılışta bir yenisi eklenmesin: en yeni beşi kalır.
+        let old = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { $0.hasPrefix("state.\(reason)-") }.sorted().dropLast(5)
+        for name in old { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+    }
+
+    /// `completion` arka planda, yazma bitince çağrılır.
+    func save(_ state: SavedState, completion: @escaping @Sendable (Error?) -> Void = { _ in }) {
+        queue.async { [self] in
+            do {
+                let data = try JSONEncoder().encode(state)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                rotate()
+                try data.write(to: url, options: .atomic)
+                // Yedek ancak ana dosya sağlam yazıldıysa yenilenir.
+                try? data.write(to: backupURL, options: .atomic)
+                if let device = state.device, let identity = try? JSONEncoder().encode(device),
+                   (try? JSONDecoder().decode(DeviceIdentity.self, from: Data(contentsOf: deviceURL))) != device {
+                    try? identity.write(to: deviceURL, options: .atomic)
+                }
+                completion(nil)
+            } catch {
+                completion(error)
+            }
         }
+    }
+
+    /// Günlük yedek bir günü doldurduysa, üstüne yazılmak üzere olan sağlam kaydı onun yerine koyar.
+    private func rotate() {
+        let written = (try? FileManager.default.attributesOfItem(atPath: dailyURL.path))?[.modificationDate] as? Date
+        if let written, abs(written.timeIntervalSinceNow) < 86_400 { return }
+        guard let data = try? Data(contentsOf: url), (try? JSONDecoder().decode(SavedState.self, from: data)) != nil else { return }
+        try? data.write(to: dailyURL, options: .atomic)
     }
 
     /// Sıradaki yazmaların bitmesini bekler.

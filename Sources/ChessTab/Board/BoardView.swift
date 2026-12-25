@@ -8,13 +8,16 @@ import SwiftUI
     private let store: GameStore
     private let settings: AppSettings
     private let size: CGFloat
+    /// Panel açılır açılmaz ok tuşları tahtada gezinsin; tahtanın kullanmadığı tuşlar üst görünüme kalır.
+    private let takesFocus: Bool
     @State private var model: BoardInteraction
     @FocusState private var isFocused: Bool
 
-    init(store: GameStore, settings: AppSettings, size: CGFloat) {
+    init(store: GameStore, settings: AppSettings, size: CGFloat, takesFocus: Bool = false) {
         self.store = store
         self.settings = settings
         self.size = size
+        self.takesFocus = takesFocus
         _model = State(initialValue: BoardInteraction(store: store))
     }
 
@@ -40,9 +43,13 @@ import SwiftUI
         .focused($isFocused)
         .focusEffectDisabled()
         .onKeyPress(phases: [.down, .repeat], action: { press in handle(press) })
+        .onAppear { if takesFocus { isFocused = true } }
+        .onChange(of: takesFocus) { _, takes in if takes { isFocused = true } }
         .onChange(of: store.displayedPosition.board, initial: true) { model.syncPosition() }
         .onChange(of: store.pendingPromotion) { model.promotionIndex = 0 }
-        .onChange(of: store.game.moves.count) { old, new in announce(old, new) }
+        .onChange(of: store.game.moves.count) { old, new in announceMove(old, new) }
+        .onChange(of: store.lastEvent?.id) { announceEvent() }
+        .onChange(of: store.reviews.count) { old, new in if new == old + 1 { announceReview() } }
     }
 
     // MARK: Çizim
@@ -121,11 +128,44 @@ import SwiftUI
         return model.handleKey(press.key, in: geometry) ? .handled : .ignored
     }
 
-    /// Rakibin hamlesini VoiceOver'a okutur.
-    private func announce(_ old: Int, _ new: Int) {
-        guard new > old, NSWorkspace.shared.isVoiceOverEnabled, let m = store.game.lastMove else { return }
-        let before = store.game.positions[new - 1]
-        guard before.sideToMove != store.playerColor else { return }
-        AccessibilityNotification.Announcement(BoardSpeech.describe(m, from: before, to: store.game.position)).post()
+    // MARK: VoiceOver duyuruları
+
+    /// Rakibin hamlesi. Oyunu bitiren hamleyi sonuç duyurusu söyler.
+    private func announceMove(_ old: Int, _ new: Int) {
+        guard new > old, store.isDuel || store.result == nil, let move = rivalMove else { return }
+        BoardSpeech.announce(move)
+    }
+
+    /// Bulmaca, ipucu ve oyun sonu. Gerçek rakip masasında bunları masa kendi duyurur.
+    private func announceEvent() {
+        guard !store.isDuel, let event = store.lastEvent?.event else { return }
+        switch event {
+        case .hint:
+            guard let hint = store.hint else { return }
+            let position = store.game.position
+            BoardSpeech.announce("İpucu: " + BoardSpeech.describe(hint, from: position, to: position.applying(hint)))
+        case .puzzleSolved: BoardSpeech.announce("Çözdün! Eline sağlık.")
+        case .puzzleFailed: BoardSpeech.announce("Bu değil. Bir daha dene.")
+        case .win, .loss, .draw:
+            guard let result = store.result else { return }
+            let last = store.game.declared == nil ? rivalMove.map { $0 + ". " } ?? "" : ""
+            BoardSpeech.announce(last + BoardSpeech.outcome(result, for: store.playerColor))
+        default: break
+        }
+    }
+
+    /// Koçun uyarısı rakibin hamlesinin sözünü kesmez, sırasını bekler.
+    private func announceReview() {
+        guard !store.isDuel, settings.coachOn, let index = store.reviews.keys.max(), let review = store.reviews[index],
+              [.inaccuracy, .mistake, .blunder].contains(review.quality), store.game.moves.indices.contains(index) else { return }
+        let move = BoardSpeech.describe(store.game.moves[index], from: store.game.positions[index], to: store.game.positions[index + 1])
+        BoardSpeech.announce("\(review.quality.title): \(move). \(review.text(detailed: settings.coachDetailOn))", queued: true)
+    }
+
+    /// Son hamleyi rakip yaptıysa okunuşu
+    private var rivalMove: String? {
+        guard let move = store.game.lastMove else { return nil }
+        let before = store.game.positions[store.game.moves.count - 1]
+        return before.sideToMove == store.playerColor ? nil : BoardSpeech.describe(move, from: before, to: store.game.position)
     }
 }
