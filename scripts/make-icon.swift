@@ -331,6 +331,7 @@ func drawKnight(_ p: Painter, detailed: Bool) {
     p.fill(path(Shape.nostril, Shape.placement), color(Tone.ink))
     p.fill(path(Shape.ear, Shape.placement), color(Tone.ink, 0.5))
     p.fill(path(Shape.eye, Shape.placement), color(Tone.ink))
+    // Gözdeki ışık
     p.fill(CGPath(ellipseIn: CGRect(x: 617.7, y: 297, width: 10.4, height: 10.4), transform: nil), color(0xFFF6E0))
 
     // Derzler: parçaların arasındaki ince koyu çizgi
