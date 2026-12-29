@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Resources/simge.png" width="160" alt="ChessTab simgesi: ahşap tahtanın üzerinde fildişi bir at">
+  <img src="Resources/simge.png" width="160" alt="ChessTab simgesi: ceviz ve akçaağaçtan dört karelik tahtada, bastığı karenin karşı rengini alan at">
 </p>
 
 <h1 align="center">ChessTab</h1>
