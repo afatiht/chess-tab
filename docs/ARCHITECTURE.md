@@ -86,7 +86,7 @@ Oyunun kuralları, akışı, kaydı, senkronu ve masaları yeniden yazılmadı: 
 - **Kayıt.** Mac'teki dosyaların yerini `chesstab/` önekli `localStorage` anahtarları tutar. Web Locks ile oyun tek sekmede açık kalır.
 - **Geçmiş.** Her ekran ve menü tarayıcı geçmişine yazılır; telefonun geri hareketi uygulamadan çıkmaz.
 - **İnternetsiz.** `sw.js` sitenin tamamını sürümlü bir önbelleğe alır. `build.mjs` sürümü dosyaların özetinden üretir; yeni sürüm arkada iner ve açılışta ya da sayfa gizliyken devreye girer, süren oyunu bölmez.
-- **Güvenlik.** `_headers` içerik güvenliği kuralını koyar: site yalnız kendisine ve röleye bağlanabilir. Davet kodu adreste `#`den sonra durur, sunucuya gitmez.
+- **Güvenlik.** `_headers` içerik güvenliği kuralını koyar: uygulama yalnız kendisine ve röleye bağlanır. Spacefast yayımda bu kurala kendi adreslerini, sayfaya da `/__spacefast/sdk.js` betiğini ekler; ziyaret istatistiği ve Space Bar kapalıdır. Davet kodu adreste `#`den sonra durur, sunucuya gitmez.
 
 ## Güncelleme
 Tek sürüm kaynağı kökteki `VERSION` dosyasıdır.
