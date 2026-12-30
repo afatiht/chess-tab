@@ -9,6 +9,12 @@ import SwiftUI
     @State private var pick: Int?
     @Environment(\.boardTheme) private var theme
 
+    init(progress: PlayerProgress, span: Int? = nil, pick: Int? = nil) {
+        self.progress = progress
+        _chosenSpan = State(initialValue: span)
+        _pick = State(initialValue: pick)
+    }
+
     var body: some View {
         let slice = progress.slice(span)
         VStack(alignment: .leading, spacing: Gap.s) {

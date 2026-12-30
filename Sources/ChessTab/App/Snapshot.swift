@@ -106,6 +106,7 @@ import SwiftUI
 
         try renderDuels(to: directory, scratch: scratch, settings: settings, state: state, store: white)
 
+        settings.preferredBoardSize = 400
         let regular = try makeStore("gecmis")
         try shootPart("istatistik-bos", StatsCards(store: regular, isShared: false) {})
         regular.showcaseHistory()
@@ -115,6 +116,10 @@ import SwiftUI
             try shootPart("istatistik-\(theme.id)", StatsCards(store: regular, isShared: false) {})
         }
         settings.themeID = "ceviz"
+        try shootPart("istatistik-acik", VStack(spacing: Gap.m) {
+            RankCard(progress: regular.progress, showsAll: true)
+            GrowthCard(progress: regular.progress, span: 0, pick: 30)
+        })
         play(regular, as: .white, moves: ["e2e4", "g1f3", "f1c4", "d2d3"], count: 4)
         regular.resign()
         try shoot("sonuc", regular)

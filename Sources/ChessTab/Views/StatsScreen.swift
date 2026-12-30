@@ -46,10 +46,15 @@ import SwiftUI
     var body: some View { AvatarView(colors: ["D9A441", "8C4A1F"], symbol: "crown.fill", size: size) }
 }
 
-@MainActor private struct RankCard: View {
+@MainActor struct RankCard: View {
     let progress: PlayerProgress
-    @State private var showsAll = false
+    @State private var showsAll: Bool
     @Environment(\.boardTheme) private var theme
+
+    init(progress: PlayerProgress, showsAll: Bool = false) {
+        self.progress = progress
+        _showsAll = State(initialValue: showsAll)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Gap.s + 2) {
