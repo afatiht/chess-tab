@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 // Senkronun ağdan ve şifrelemeden bağımsız çekirdeği: anahtar, taşınan içerik, birleştirme, röle iletileri.
 
@@ -90,7 +95,7 @@ extension SyncKey.ParseError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .badLength(let count):
-            return count == 0 ? "Diğer Mac’teki anahtarı buraya yapıştır." : "Anahtar eksik ya da fazla: CT’den sonra 36 harf ve rakam olmalı."
+            return count == 0 ? "Diğer cihazındaki anahtarı buraya yapıştır." : "Anahtar eksik ya da fazla: CT’den sonra 36 harf ve rakam olmalı."
         case .badCharacter(let character): return "Anahtarda “\(character)” olamaz. Yeniden bak."
         case .badChecksum: return "Anahtarda bir yanlışlık var. Harfleri yeniden denetle."
         }
@@ -106,26 +111,26 @@ public struct SyncKeyFile: Sendable {
     }
 
     public func load() -> SyncKey? {
-        (try? String(contentsOf: url, encoding: .utf8)).flatMap { try? SyncKey(parsing: $0) }
+        Disk.read(url).flatMap { try? SyncKey(parsing: String(decoding: $0, as: UTF8.self)) }
     }
 
     public func save(_ key: SyncKey) throws {
-        try PrivateFile.write(Data(key.text.utf8), to: url)
+        try Disk.writePrivately(Data(key.text.utf8), to: url)
     }
 
     public func delete() throws {
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        if Disk.read(url) != nil { try Disk.remove(url) }
     }
 }
 
 // MARK: Maç
 
 /// Anlam taşıyan en büyük an (yaklaşık 5138 yılı). Dışarıdan gelen sayılar bununla sınırlanır; toplama hiç taşmaz.
-let latestInstant = 100_000_000_000_000
+let latestInstant: Milliseconds = 100_000_000_000_000
 
-func milliseconds(_ date: Date) -> Int {
+func milliseconds(_ date: Date) -> Milliseconds {
     let value = (date.timeIntervalSince1970 * 1000).rounded()
-    return value.isNaN ? 0 : Int(min(max(value, 0), Double(latestInstant)))
+    return value.isNaN ? 0 : Milliseconds(min(max(value, 0), Double(latestInstant)))
 }
 
 /// Değişikliklerin kimliği. Yalnız rakip cevabı olan değişiklikler yarışta sessizce bırakılabilir.
@@ -149,8 +154,8 @@ public struct SyncGame: Codable, Sendable, Equatable {
     public var opponentID: String
     public var reviews: [Int: MoveReview]
     /// 1970'ten beri milisaniye
-    public var startedAt: Int
-    public var updatedAt: Int
+    public var startedAt: Milliseconds
+    public var updatedAt: Milliseconds
     /// Son değişikliği yapan cihaz: sıra rakipteyse cevabı o hesaplar.
     public var writer: String
     public var trail: [String]
@@ -228,8 +233,8 @@ extension SyncGame {
         opponentID = try c.decode(String.self, forKey: .opponentID)
         let packed = try c.decode([PackedReview].self, forKey: .reviews)
         reviews = Dictionary(packed.map { ($0.index, $0.review) }, uniquingKeysWith: { $1 })
-        startedAt = min(max(try c.decode(Int.self, forKey: .startedAt), 0), latestInstant)
-        updatedAt = min(max(try c.decode(Int.self, forKey: .updatedAt), 0), latestInstant)
+        startedAt = min(max(try c.decode(Milliseconds.self, forKey: .startedAt), 0), latestInstant)
+        updatedAt = min(max(try c.decode(Milliseconds.self, forKey: .updatedAt), 0), latestInstant)
         writer = try c.decode(String.self, forKey: .writer)
         trail = try words(.trail)
         guard !trail.isEmpty else {

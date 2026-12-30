@@ -1,0 +1,1 @@
+../../../../../Sources/ChessTab/Pieces/PiecePalette.swift

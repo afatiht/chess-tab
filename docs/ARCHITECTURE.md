@@ -1,6 +1,6 @@
 # ChessTab mimarisi
 
-macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi üçtür: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron; kullanıcı masa açtıysa gerçek rakiple oyun. Son ikisi kullanılmıyorsa oyun verisi hiçbir yere gönderilmez.
+macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu; telefon ve tablet için bir de web sürümü vardır. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi üçtür: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron; kullanıcı masa açtıysa gerçek rakiple oyun. Son ikisi kullanılmıyorsa oyun verisi hiçbir yere gönderilmez.
 
 ## Konsept: Satranç Kıraathanesi
 Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavimlerdir; her birinin gücü, tarzı ve dili farklıdır. Rakip düşünürken çay bardağı dolar. Görsel dil: sıcak, zanaatkâr, sakin (ceviz kakma, İznik çinisi, ebru, mermer). Neon, cam efekti yığını ve genel geçer mor gradyan yok.
@@ -11,6 +11,8 @@ Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavim
 | `ChessCore` | Kurallar, arama motoru, açılışlar, rakipler, koç, bulmacalar | her yer |
 | `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik, senkron ve gerçek rakip çekirdeği | her yer |
 | `ChessTab` | SwiftUI/AppKit arayüz | macOS |
+| `web/engine` (`ChessWeb`) | Çekirdeği tarayıcıya bağlayan katman; doku, ses ve taş çizimlerini `ChessTab` kaynağından alır | WebAssembly |
+| `web/site` | Bağımlılıksız JavaScript arayüz | tarayıcı |
 
 Görünümler durumu gözlemlenebilir nesnelerden okur: oyun `GameStore`, tercihler `AppSettings`, panel `PanelState`; güncelleme, senkron ve gerçek rakip masaları `PanelState` üzerinden `Updater`, `SyncClient` ve `DuelHub`. Oyun yalnızca `GameStore` niyetleriyle değişir; masadaki tahtanın hamleleri de aynı niyetlerden geçip `DuelSession`a gider. Diğer nesneler de durumlarını kendi yöntemleriyle değiştirir, görünümler doğrudan yazmaz (tercihler dışında).
 
@@ -73,6 +75,18 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 - **Salon.** `Lobby` Durable Object bekleyen iki oyuncuya aynı rastgele kodu verir ve bir şey saklamaz. Bu masaların anahtarını sunucu bir an için bilir. 20 saniyede gelmeyen rakibin masasından `leave` ile kalkılır ve arama sürer; geç gelen masanın kapandığını görüp yeniden arar.
 - **Adlar.** `Nickname` üretir ve temizler. Yabancının elle yazdığı ad gösterilmez, kimliğinden türetilen üretilmiş bir ad geçer. Aynı nedenle masada serbest yazı yoktur, `DuelRemark` hazır sözleri vardır.
 - **Kayıt.** `friends.json` (0600). Kalkılan masa, haberi röleye ulaşana dek listede görünmeden bekler; rakip de kalktıysa hemen silinir. `isGuest`, davetin bizim olmadığını söyler.
+
+## Web sürümü
+Oyunun kuralları, akışı, kaydı, senkronu ve masaları yeniden yazılmadı: `ChessCore` ve `ChessPlay` WebAssembly'ye derlenir, `web/site` yalnız çizer.
+
+- **Sınır.** Arayüz `ct_command` ile niyet gönderir (`{"name": "drop", …}`), `ct_snapshot` ile çizeceği halin tamamını JSON olarak alır. Motor da sayfadan kayıt okuyup yazmayı, zamanlayıcıyı, soketi ve işçiyi ister (`web/engine/Sources/CHost`). Karşılıkları `engine.js` ve `game.js` içindedir.
+- **İşçiler.** Aynı modülün iki kopyası daha işçilerde çalışır: biri rakip, biri çözümleme için. Arama sürerken arayüz takılmaz.
+- **Görünüm.** Renkler, taş çizimleri, dokular ve sesler Swift kaynağından gelir. Değişmeyenler derlemede `catalog.js`e yazılır, dokular ilk kullanımda üretilip önbelleğe alınır. Mac'te bir tema değişince web de değişir; yerleşim ise `style.css` ve `app.js`te ayrıca tutulur.
+- **Şifre.** `relay.js`, `SyncCrypto`nun WebCrypto karşılığıdır. İkisinin uyuştuğunu aynı sabit örnek iki yanda da sınar: `web/test` ve `SyncSelfTest`.
+- **Kayıt.** Mac'teki dosyaların yerini `chesstab/` önekli `localStorage` anahtarları tutar. Web Locks ile oyun tek sekmede açık kalır.
+- **Geçmiş.** Her ekran ve menü tarayıcı geçmişine yazılır; telefonun geri hareketi uygulamadan çıkmaz.
+- **İnternetsiz.** `sw.js` sitenin tamamını sürümlü bir önbelleğe alır. `build.mjs` sürümü dosyaların özetinden üretir; yeni sürüm arkada iner ve açılışta ya da sayfa gizliyken devreye girer, süren oyunu bölmez.
+- **Güvenlik.** `_headers` içerik güvenliği kuralını koyar: uygulama yalnız kendisine ve röleye bağlanır. Spacefast yayımda bu kurala kendi adreslerini, sayfaya da `/__spacefast/sdk.js` betiğini ekler; ziyaret istatistiği ve Space Bar kapalıdır. Davet kodu adreste `#`den sonra durur, sunucuya gitmez.
 
 ## Güncelleme
 Tek sürüm kaynağı kökteki `VERSION` dosyasıdır.

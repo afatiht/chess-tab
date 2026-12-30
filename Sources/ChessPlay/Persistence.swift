@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 /// Bir maçın kaydedilen her şeyi. Bulmaca sırasında da bellekte bu haliyle bekler.
 struct Match: Codable, Sendable {
@@ -18,7 +23,7 @@ struct Match: Codable, Sendable {
     /// Senkron: maçın kimliği, yapılan değişikliklerin izi, son değişikliğin anı (ms) ve cihazı
     var id = Base32.random(12)
     var trail: [String] = []
-    var updatedAt: Int
+    var updatedAt: Milliseconds
     var writer = ""
 
     init(game: Game, playerColor: PieceColor, opponentID: String, startedAt: Date) {
@@ -71,7 +76,7 @@ struct Match: Codable, Sendable {
         startedAt = (try? c.decode(Date.self, forKey: .startedAt)) ?? Date()
         id = (try? c.decode(String.self, forKey: .id)) ?? Base32.random(12)
         trail = (try? c.decode([String].self, forKey: .trail)) ?? []
-        updatedAt = (try? c.decode(Int.self, forKey: .updatedAt)) ?? milliseconds(startedAt)
+        updatedAt = (try? c.decode(Milliseconds.self, forKey: .updatedAt)) ?? milliseconds(startedAt)
         writer = (try? c.decode(String.self, forKey: .writer)) ?? ""
         helpCount = max(0, (try? c.decode(Int.self, forKey: .helpCount)) ?? 0)
     }
@@ -122,8 +127,12 @@ struct SavedState: Codable, Sendable {
 
     /// Dosyada bulunan ama okunamayan bir bölüm var mı
     func isIncomplete(comparedTo data: Data) -> Bool {
-        guard let keys = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) else { return true }
-        return (match == nil && keys["match"] != nil) || (ledger == nil && keys["ledger"] != nil) || (stats == nil && keys["stats"] != nil)
+        struct Sections: Decodable {
+            let found: Set<CodingKeys>
+            init(from decoder: Decoder) throws { found = Set(try decoder.container(keyedBy: CodingKeys.self).allKeys) }
+        }
+        guard let found = (try? JSONDecoder().decode(Sections.self, from: data))?.found else { return true }
+        return (match == nil && found.contains(.match)) || (ledger == nil && found.contains(.ledger)) || (stats == nil && found.contains(.stats))
     }
 }
 
@@ -144,7 +153,7 @@ final class StateFile: Sendable {
     let dailyURL: URL
     let deviceURL: URL
     private let directory: URL
-    private let queue = DispatchQueue(label: "ChessTab.kayit", qos: .userInitiated)
+    private let queue = SaveQueue()
 
     init(directory: URL) {
         self.directory = directory
@@ -155,18 +164,16 @@ final class StateFile: Sendable {
     }
 
     static var defaultDirectory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser
-        return base.appendingPathComponent("ChessTab", isDirectory: true)
+        Disk.applicationSupport.appendingPathComponent("ChessTab", isDirectory: true)
     }
 
     /// Ana dosyada okunamayan bölüm yedeklerden tamamlanır; okunamayan dosyanın kendisi kenara ayrılır.
     func load(now: Date = Date()) -> Loaded {
         var loaded = Loaded()
-        loaded.device = (try? Data(contentsOf: deviceURL)).flatMap { try? JSONDecoder().decode(DeviceIdentity.self, from: $0) }
+        loaded.device = Disk.read(deviceURL).flatMap { try? JSONDecoder().decode(DeviceIdentity.self, from: $0) }
         var found: [SavedState] = [], isDamaged = false
         for file in [url, backupURL, dailyURL] {
-            guard let data = try? Data(contentsOf: file) else { continue }
+            guard let data = Disk.read(file) else { continue }
             let state = try? JSONDecoder().decode(SavedState.self, from: data)
             if let state { found.append(state) }
             guard file == url else { continue }
@@ -194,11 +201,10 @@ final class StateFile: Sendable {
 
     private func setAside(_ file: URL, as reason: String, now: Date) {
         let stamp = Int(now.timeIntervalSince1970)
-        try? FileManager.default.copyItem(at: file, to: directory.appendingPathComponent("state.\(reason)-\(stamp).json"))
+        Disk.copy(file, to: directory.appendingPathComponent("state.\(reason)-\(stamp).json"))
         // Her açılışta bir yenisi eklenmesin: en yeni beşi kalır.
-        let old = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
-            .filter { $0.hasPrefix("state.\(reason)-") }.sorted().dropLast(5)
-        for name in old { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+        let old = Disk.names(in: directory).filter { $0.hasPrefix("state.\(reason)-") }.sorted().dropLast(5)
+        for name in old { try? Disk.remove(directory.appendingPathComponent(name)) }
     }
 
     /// `completion` arka planda, yazma bitince çağrılır.
@@ -206,14 +212,13 @@ final class StateFile: Sendable {
         queue.async { [self] in
             do {
                 let data = try JSONEncoder().encode(state)
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 rotate()
-                try data.write(to: url, options: .atomic)
+                try Disk.write(data, to: url)
                 // Yedek ancak ana dosya sağlam yazıldıysa yenilenir.
-                try? data.write(to: backupURL, options: .atomic)
+                try? Disk.write(data, to: backupURL)
                 if let device = state.device, let identity = try? JSONEncoder().encode(device),
-                   (try? JSONDecoder().decode(DeviceIdentity.self, from: Data(contentsOf: deviceURL))) != device {
-                    try? identity.write(to: deviceURL, options: .atomic)
+                   Disk.read(deviceURL).flatMap({ try? JSONDecoder().decode(DeviceIdentity.self, from: $0) }) != device {
+                    try? Disk.write(identity, to: deviceURL)
                 }
                 completion(nil)
             } catch {
@@ -224,12 +229,11 @@ final class StateFile: Sendable {
 
     /// Günlük yedek bir günü doldurduysa, üstüne yazılmak üzere olan sağlam kaydı onun yerine koyar.
     private func rotate() {
-        let written = (try? FileManager.default.attributesOfItem(atPath: dailyURL.path))?[.modificationDate] as? Date
-        if let written, abs(written.timeIntervalSinceNow) < 86_400 { return }
-        guard let data = try? Data(contentsOf: url), (try? JSONDecoder().decode(SavedState.self, from: data)) != nil else { return }
-        try? data.write(to: dailyURL, options: .atomic)
+        if let written = Disk.modificationDate(of: dailyURL), abs(written.timeIntervalSinceNow) < 86_400 { return }
+        guard let data = Disk.read(url), (try? JSONDecoder().decode(SavedState.self, from: data)) != nil else { return }
+        try? Disk.write(data, to: dailyURL)
     }
 
     /// Sıradaki yazmaların bitmesini bekler.
-    func flush() { queue.sync {} }
+    func flush() { queue.flush() }
 }

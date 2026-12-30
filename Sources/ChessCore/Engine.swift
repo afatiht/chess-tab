@@ -1,4 +1,9 @@
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 public struct SearchLimits: Sendable {
     public var maxDepth: Int

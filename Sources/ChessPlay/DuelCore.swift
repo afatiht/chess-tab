@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 // Gerçek rakiple oyunun ağdan ve şifrelemeden bağımsız çekirdeği: davet kodu, masa, eylemler, denetim.
 
@@ -30,8 +35,8 @@ public struct FriendCode: Hashable, Sendable {
     public init(parsing text: String) throws {
         // Türkçe küçük harfle yazılmış önek de tanınsın diye dilden bağımsız çevrilir.
         var source = Substring(text.uppercased())
-        if let range = source.range(of: Self.prefix, options: .backwards) {
-            source = source[range.upperBound...]
+        if let start = source.indices.last(where: { source[$0...].hasPrefix(Self.prefix) }) {
+            source = source[start...].dropFirst(Self.prefix.count)
             // Koddan sonra gelen yazı koda karışmasın.
             var taken = 0
             let end = source.firstIndex { character in
@@ -86,8 +91,8 @@ enum DuelLimits {
     static let serials = 1...1_000_000_000
     static let lines = 0...9_999
     /// 1970–9999 (ms). Saati yanlış bir Mac masasını kaybetmesin diye geniştir.
-    static let times = 0...253_402_300_799_000
-    static func time(_ value: Int) -> Int { min(max(value, times.lowerBound), times.upperBound) }
+    static let times: ClosedRange<Milliseconds> = 0...253_402_300_799_000
+    static func time(_ value: Milliseconds) -> Milliseconds { min(max(value, times.lowerBound), times.upperBound) }
 }
 
 extension Int {
@@ -128,7 +133,7 @@ public struct DuelGame: Codable, Sendable, Equatable {
     public var drawOffer: String?
     /// Oyuncunun son önerdiği hamle sayısı; öneri yağmurunu önler.
     var offeredAt: [String: Int] = [:]
-    public var startedAt: Int
+    public var startedAt: Milliseconds
 
     private enum CodingKeys: String, CodingKey {
         case number = "n", white = "w", moves = "m", declared = "d", drawOffer = "o", offeredAt = "a", startedAt = "s"
@@ -252,12 +257,12 @@ public struct DuelState: Codable, Sendable, Equatable {
 /// bu yüzden her eylem, zaten işlenmişse ya da anı geçmişse geçersiz sayılacak bilgiyi taşır.
 enum DuelAction: Codable, Sendable, Equatable {
     /// `coin`: ikinci gelen buysa ilk oyunda beyaz kendisi mi. `at`: oyunun başlangıcı (ms)
-    case join(nick: String, coin: Bool, at: Int)
+    case join(nick: String, coin: Bool, at: Milliseconds)
     case move(game: Int, ply: Int, uci: String)
     case resign(game: Int)
     case offerDraw(game: Int, ply: Int)
     case answerDraw(game: Int, ply: Int, accept: Bool)
-    case rematch(after: Int, at: Int)
+    case rematch(after: Int, at: Milliseconds)
     case say(DuelRemark)
     case leave
 }
@@ -439,7 +444,7 @@ extension DuelState {
     /// bildiğimizdir; rakibinkini onunla birleştirir. Bize ait hiçbir şey ve biten oyunun sonucu değişmez, rakibin yalnız
     /// kendi adına yapabildikleri alınır. Birleşmeyen (uydurma) halde nil.
     /// `yields`: odayı biz yeniden kurmuştuk ve rakip henüz yazmamıştı. Geride kalan biz olabiliriz; bir hamlelik fark kabul edilir.
-    func merged(with theirs: DuelState, me: String, mine: [DuelAction], yields: Bool, at: Int) -> DuelState? {
+    func merged(with theirs: DuelState, me: String, mine: [DuelAction], yields: Bool, at: Milliseconds) -> DuelState? {
         guard isSeated(me) else { return joined(to: theirs, me: me, mine: mine) }
         guard zip(players, theirs.players).allSatisfy({ $0.id == $1.id }) else { return nil }
         // Rakibin kopyasında yalnız adlar, laflar ya da önerimizin kaydı eskiyse onları yerine koymak yeter.
@@ -501,7 +506,7 @@ extension DuelState {
     }
 
     /// Rakibin kopyasındaki aynı numaralı oyundan onun kararlarını alır. Uydurma ise false.
-    private mutating func absorb(_ new: DuelGame, of theirs: DuelState, me: String, rival: String, at: Int) -> Bool {
+    private mutating func absorb(_ new: DuelGame, of theirs: DuelState, me: String, rival: String, at: Milliseconds) -> Bool {
         guard let table = game, new.number == table.number, new.white == table.white, new.startedAt == table.startedAt,
               let start = table.game, let theirResult = new.game.map(\.result) else { return false }
         let extra = new.moves.count - table.moves.count

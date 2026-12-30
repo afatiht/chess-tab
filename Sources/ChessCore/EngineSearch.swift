@@ -1,5 +1,3 @@
-import Dispatch
-
 private struct TableEntry {
     var key: UInt64 = 0
     var score: Int32 = 0
@@ -82,7 +80,7 @@ final class EngineSearcher {
 
     func run(_ position: Position, history past: [Position], limits: SearchLimits, multiPV: Int,
              isCancelled: @escaping () -> Bool) -> SearchResult {
-        let start = DispatchTime.now().uptimeNanoseconds
+        let start = EngineClock.nanoseconds()
         let seconds = limits.moveTime > 0 ? min(limits.moveTime, 1e6) : 0
         deadline = start + UInt64(seconds * 1e9)
         nodeLimit = max(0, limits.maxNodes ?? Int.max)
@@ -211,7 +209,7 @@ final class EngineSearcher {
 
     private func check() {
         let c = counters
-        if c.pointee.nodes >= nodeLimit || DispatchTime.now().uptimeNanoseconds >= deadline || isCancelled() {
+        if c.pointee.nodes >= nodeLimit || EngineClock.nanoseconds() >= deadline || isCancelled() {
             c.pointee.stopped = true
         }
         c.pointee.nextCheck = min(c.pointee.nodes + 1024, nodeLimit)

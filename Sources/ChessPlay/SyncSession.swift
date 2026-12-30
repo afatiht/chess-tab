@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 import Observation
 
 /// İki Mac'te ayrı ayrı ilerlemiş maçlar; hangisinin süreceğini kullanıcı seçer.
@@ -124,7 +129,7 @@ public struct SyncConflict: Equatable, Sendable {
         pending?.cancel()
         pending = nil
         guard isRemoteReadable else {
-            problem = "Diğer Mac’teki oyun bu sürümde açılamıyor. ChessTab’ı güncelle."
+            problem = "Diğer cihazdaki oyun bu sürümde açılamıyor. ChessTab’ı güncelle."
             return
         }
         problem = nil

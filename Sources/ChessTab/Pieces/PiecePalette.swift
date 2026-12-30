@@ -1,5 +1,7 @@
 import ChessCore
+#if canImport(SwiftUI)
 import SwiftUI
+#endif
 
 /// Bir takımın tek renginin malzemesi: gövde geçişi, dış çizgi ve ayrıntı tonları.
 struct PiecePalette {

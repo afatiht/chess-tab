@@ -1,4 +1,9 @@
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 /// Kıraathane takma adları. Ad, "sıfat + kişi" kalıbıyla ya da hazır künyelerden üretilir.
 public enum Nickname {
@@ -60,7 +65,7 @@ public enum Nickname {
         }
         // Tek harfe yığılmış işaretler satırdan taşmasın.
         let name = String(String(allowed).split(separator: " ").joined(separator: " ").map { $0.unicodeScalars.count > 4 ? "·" : $0 }
-            .prefix(maxLength)).trimmingCharacters(in: .whitespaces)
+            .prefix(maxLength)).split(separator: " ").joined(separator: " ")
         return name.count >= 2 ? name : nil
     }
 }

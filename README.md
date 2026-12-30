@@ -23,7 +23,7 @@ Simgeye tıklayın, tahta açılsın; hamlenizi yapıp işinize dönün. Oyun b�
 - **PGN ve FEN**: Oyunu kopyalayın, panodaki bir konumu yükleyin.
 - **Uygulama içinden güncelleme**: Yeni sürümler GitHub Releases üzerinden indirilir.
 
-macOS 14 (Sonoma) veya üstü gerekir. Apple silicon ve Intel Mac'lerde çalışır.
+macOS 14 (Sonoma) veya üstü gerekir. Apple silicon ve Intel Mac'lerde çalışır. iPhone, iPad ve Android için [web sürümü](#web-sürümü) vardır.
 
 ## Kurulum
 
@@ -58,6 +58,17 @@ Betik uygulamayı derler, Uygulamalar klasörüne kurar ve açar. ChessTab zaten
 ### Geliştirme derlemesi
 
 Henüz yayımlanmamış bir değişikliği denemek için deponun **Actions** sekmesinde başarılı bir **macOS derleme** çalışmasını açın ve sayfanın altındaki `ChessTab-uygulama` paketini indirin (GitHub'a giriş yapmış olmanız gerekir). İnen arşivin içinden `ChessTab.zip` çıkar; onu da açıp yukarıdaki adımları izleyin.
+
+## Web sürümü
+
+**[chesstab.space.fast](https://chesstab.space.fast/)** aynı kıraathaneyi telefona ve tablete taşır: müdavimler, koç, zaman makinesi, bulmacalar, defter, temalar, gerçek rakipler ve Mac ile canlı senkron. Hesap açmak gerekmez.
+
+- **Uygulama gibi kullanın.** iPhone ve iPad'de Safari'de açın, **Paylaş > Ana Ekrana Ekle** deyin; Android'de tarayıcı menüsünden **Yükle** seçeneğini kullanın. Tam ekran açılır.
+- **İnternetsiz oynayın.** Bir kez açıldıktan sonra bilgisayara karşı oyun, koç ve bulmacalar bağlantı istemez. Gerçek rakip ve senkron, bağlantı gelince sürer.
+- **Tek elle ya da yatay.** Dikeyde düğmeler başparmağın altındadır; telefonu çevirince tahta bir yana, geri kalanı öteki yana geçer.
+- **Mac'le eşleyin.** Mac'teki senkron anahtarını web sürümünde **Ayarlar** ekranına girin; oyun ve defter ikisinde birlikte ilerler.
+
+Oyununuz ve anahtarlarınız tarayıcının kendi deposunda durur; site verilerini silerseniz onlar da silinir. Safari, ana ekrana eklenmemiş sitelerin verilerini uzun süre uğranmayınca kendiliğinden silebilir. Oyun aynı anda tek sekmede açık kalır.
 
 ## Oynanış ve kısayollar
 
@@ -138,6 +149,16 @@ swift run ChessTab                 # paketlemeden çalıştırır (yalnızca mac
 `swift run` ile çalışan kopya kurulu uygulamanın oyununa dokunmaz; kayıtlarını `~/Library/Application Support/ChessTab-gelistirme` klasöründe tutar.
 
 Arayüzü PNG görüntülerine dökmek için uygulamayı `--snapshot <klasör>`, senkronu rastgele bir anahtarla gerçek röle üzerinden denemek için `--sync-selftest`, iki oyuncuyu gerçek röle üzerinden aynı masaya oturtmak için `--duel-selftest`, temaların yazı karşıtlığını denetlemek için `--contrast-check` ile çalıştırın. Çekirdek ve oyun mantığı Linux'ta da derlenip test edilebilir; arayüz yalnızca macOS'ta derlenir. Dış bağımlılık yoktur.
+
+Web sürümü aynı Swift çekirdeğini WebAssembly olarak çalıştırır. Derlemek için Swift 6.4.4, onun wasm SDK'sı ve Node 22 gerekir:
+
+```sh
+cd web && npm ci
+npm run build                      # web/dist içine yayımlanacak siteyi koyar
+npm test                           # derlenmiş siteyi sınar
+```
+
+Yayımlamak için `web/dist` klasörünün tamamı Spacefast'teki `chesstab` Space'ine yüklenir; açık olan sayfalar yeni sürüme kendiliğinden geçer.
 
 Rölenin testleri yerelde çalışır, canlı röleye bağlanmaz (Node 22 gerekir): `cd sync-server && npm ci && npm test`.
 

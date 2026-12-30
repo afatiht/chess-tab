@@ -1,11 +1,16 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 /// Deftere geçen bir maç.
 struct FinishedGame: Codable, Sendable, Hashable {
     var id: String
     /// 1970'ten beri milisaniye
-    var at: Int
+    var at: Milliseconds
     var opponentID: String
     var opponentRating: Int
     /// 2 galibiyet, 1 beraberlik, 0 yenilgi
@@ -13,7 +18,7 @@ struct FinishedGame: Codable, Sendable, Hashable {
     /// Puan değişimi; puansız maçta nil
     var delta: Int?
 
-    init(id: String, at: Int, opponent: Opponent, score: Double, delta: Int?) {
+    init(id: String, at: Milliseconds, opponent: Opponent, score: Double, delta: Int?) {
         self.id = id; self.at = at; opponentID = opponent.id; opponentRating = opponent.rating
         points = Int(score * 2); self.delta = delta
     }
@@ -25,7 +30,7 @@ struct FinishedGame: Codable, Sendable, Hashable {
     }
     init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
-        id = try c.decode(String.self); at = min(max(try c.decode(Int.self), 0), latestInstant); opponentID = try c.decode(String.self)
+        id = try c.decode(String.self); at = min(max(try c.decode(Milliseconds.self), 0), latestInstant); opponentID = try c.decode(String.self)
         opponentRating = try c.decode(Int.self); points = try c.decode(Int.self); delta = try c.decode(Int?.self)
     }
 }
@@ -39,7 +44,7 @@ struct Totals: Codable, Sendable, Equatable {
     var rating = 0
     var history: [Int] = []
     /// Kapsadığı son an
-    var at = 0
+    var at: Milliseconds = 0
     var games: Int { wins + losses + draws }
 
     mutating func add(_ game: FinishedGame) {
@@ -75,7 +80,7 @@ struct DeviceLog: Codable, Sendable, Equatable {
 public struct SyncLedger: Codable, Sendable, Equatable {
     /// "Defteri sıfırla": büyük olan önceki her şeyi geçersiz kılar.
     struct Reset: Codable, Sendable, Equatable, Comparable {
-        var count = 0, at = 0
+        var count = 0, at: Milliseconds = 0
         var id = ""
         static func < (a: Reset, b: Reset) -> Bool { (a.count, a.at, a.id) < (b.count, b.at, b.id) }
     }
@@ -99,7 +104,7 @@ public struct SyncLedger: Codable, Sendable, Equatable {
         if let last = stats.lastPuzzleDay { days = [[last - max(0, stats.puzzleStreak - 1), last]] }
     }
 
-    private static func totals(of s: PlayerStats, at: Int) -> Totals {
+    private static func totals(of s: PlayerStats, at: Milliseconds) -> Totals {
         Totals(wins: s.wins, losses: s.losses, draws: s.draws, beaten: s.winsByOpponent, streak: s.streak, bestStreak: s.bestStreak,
                rating: s.rating, history: s.ratingHistory, at: at)
     }

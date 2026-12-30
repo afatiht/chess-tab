@@ -1,5 +1,9 @@
 import ChessPlay
+#if os(WASI)
+import WASILibc
+#else
 import Foundation
+#endif
 
 /// Bütün sesler burada hesaplanır: ses dosyası yok, yalnızca matematik.
 /// Saf ve belirlenimci olduğundan ses aygıtı olmadan da sınanabilir.
@@ -380,7 +384,7 @@ private struct SeededRandom {
         mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
         mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
         mixed ^= mixed >> 31
-        let unit = Double(mixed >> 11) / Double(1 << 53)
+        let unit = Double(mixed >> 11) / 0x1p53
         return range.lowerBound + unit * (range.upperBound - range.lowerBound)
     }
 }

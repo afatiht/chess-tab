@@ -1,4 +1,9 @@
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 public enum MoveQuality: String, Codable, Sendable, CaseIterable {
     case brilliant, best, good, book, inaccuracy, mistake, blunder

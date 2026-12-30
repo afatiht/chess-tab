@@ -1,0 +1,10 @@
+{
+  "name": "chesstab-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/site.test.mjs"
+  },
+  "devDependencies": { "binaryen": "134.0.0" }
+}

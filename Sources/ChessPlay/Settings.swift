@@ -1,4 +1,9 @@
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 import Observation
 
 /// Paneli her yerden açıp kapatan kısayol.
