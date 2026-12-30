@@ -1,4 +1,9 @@
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 /// friends.json: takma ad ve masalar. Davet kodlarını da taşıdığından yalnız kullanıcı okuyabilir (0600).
 public struct FriendBook: Codable, Sendable, Equatable {
@@ -27,24 +32,8 @@ public struct FriendFile: Sendable {
 
     /// Dosya yoksa yeni bir takma adla başlar.
     public func load() -> FriendBook {
-        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(FriendBook.self, from: $0) } ?? FriendBook()
+        Disk.read(url).flatMap { try? JSONDecoder().decode(FriendBook.self, from: $0) } ?? FriendBook()
     }
 
-    public func save(_ book: FriendBook) throws { try PrivateFile.write(JSONEncoder().encode(book), to: url) }
-}
-
-enum PrivateFile {
-    /// Dosya hiçbir an başkasına açık görünmesin: önce kısıtlı kopya, sonra yerine taşıma.
-    static func write(_ data: Data, to url: URL) throws {
-        let files = FileManager.default
-        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let draft = url.appendingPathExtension(Base32.random(6))
-        guard files.createFile(atPath: draft.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        guard rename(draft.path, url.path) == 0 else {
-            try? files.removeItem(at: draft)
-            throw CocoaError(.fileWriteUnknown)
-        }
-    }
+    public func save(_ book: FriendBook) throws { try Disk.writePrivately(JSONEncoder().encode(book), to: url) }
 }

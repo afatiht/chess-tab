@@ -1,4 +1,9 @@
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 /// Hamle seçerken santipiyon cinsinden eklenen kişisel tercihler. 0 = ilgisiz, eksi = kaçınır.
 struct OpponentTaste {

@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 
 public struct PlayerStats: Codable, Sendable, Hashable {
     public var wins = 0, losses = 0, draws = 0

@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 import Observation
 
 /// Bir masanın diske yazılan hali.
@@ -154,10 +159,10 @@ public struct DuelRecord: Codable, Sendable, Equatable {
 
     public func pgn(myNick: String) -> String {
         let rival = rivalNick ?? "Rakip"
-        let c = Calendar(identifier: .gregorian).dateComponents(
-            [.year, .month, .day], from: startDate(state.game))
-        let date = String(format: "%04d.%02d.%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-        func tag(_ name: String) -> String { name.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "'") }
+        let date = LocalTime.pgnDate(startDate(state.game))
+        func tag(_ name: String) -> String {
+            String(String.UnicodeScalarView(name.unicodeScalars.compactMap { $0 == "\\" ? nil : $0 == "\"" ? "'" : $0 }))
+        }
         return store.game.pgn(white: tag(myColor == .white ? myNick : rival), black: tag(myColor == .white ? rival : myNick), date: date)
     }
 

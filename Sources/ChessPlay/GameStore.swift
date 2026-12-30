@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 import Observation
 
 public enum ColorChoice: String, Codable, Sendable, CaseIterable { case white, black, random }
@@ -175,7 +180,7 @@ private final class CancelToken: @unchecked Sendable {
     @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var gameID = Base32.random(12)
     @ObservationIgnored private var trail: [String] = []
-    @ObservationIgnored private var updatedAt = 0
+    @ObservationIgnored private var updatedAt: Milliseconds = 0
     @ObservationIgnored private var writer = ""
     /// Bulmaca süresince bekletilen maç
     private var parkedMatch: Match?
@@ -398,8 +403,7 @@ private final class CancelToken: @unchecked Sendable {
 
     public var pgn: String {
         let you = "Sen", rival = isPuzzle ? "Bulmaca" : opponent.name
-        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: isPuzzle ? now() : startedAt)
-        let date = String(format: "%04d.%02d.%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+        let date = LocalTime.pgnDate(isPuzzle ? now() : startedAt)
         return game.pgn(white: playerColor == .white ? you : rival, black: playerColor == .white ? rival : you, date: date)
     }
     public var fen: String { displayedPosition.fen }
@@ -644,7 +648,7 @@ private final class CancelToken: @unchecked Sendable {
         let pause = Double.random(in: timing.thinking)
         Task.detached(priority: .userInitiated) { [weak self] in
             let start = Date()
-            let choice = opponent.chooseMove(in: game, engine: engine, seed: seed, isCancelled: { token.isCancelled })
+            let choice = await Brain.move(of: opponent, in: game, engine: engine, seed: seed, isCancelled: { token.isCancelled })
             let rest = pause - Date().timeIntervalSince(start)
             if rest > 0, !token.isCancelled { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
             await self?.finishThinking(token, move: choice)
@@ -737,30 +741,27 @@ private final class CancelToken: @unchecked Sendable {
         let game = game, engine = analysisEngine, timing = timing, count = game.moves.count
         let token = CancelToken()
         let isCancelled: @Sendable () -> Bool = { token.isCancelled }
-        let job: @Sendable () -> Finding
+        let job: @Sendable () async -> Finding
         if isHinting {
             job = {
-                let r = engine.search(game.position, history: Array(game.positions.dropLast()),
-                                      limits: SearchLimits(moveTime: timing.hint), isCancelled: isCancelled)
-                return .hint(r.best?.move)
+                .hint(await Brain.best(in: game, engine: engine, moveTime: timing.hint, isCancelled: isCancelled)?.move)
             }
         } else if let index = pendingReviews.min() {
             job = {
                 var past = game
                 past.undo(count - index - 1)
-                return .review(index, Coach.reviewLastMove(of: past, engine: engine, moveTime: timing.review, isCancelled: isCancelled))
+                return .review(index, await Brain.review(of: past, engine: engine, moveTime: timing.review, isCancelled: isCancelled))
             }
         } else if result == nil, evaluatedPly != count {
             job = {
-                let r = engine.search(game.position, history: Array(game.positions.dropLast()),
-                                      limits: SearchLimits(moveTime: timing.evaluation), isCancelled: isCancelled)
+                let best = await Brain.best(in: game, engine: engine, moveTime: timing.evaluation, isCancelled: isCancelled)
                 let sign = game.position.sideToMove == .white ? 1 : -1
-                return .evaluation(count, r.best.map { $0.score * sign })
+                return .evaluation(count, best.map { $0.score * sign })
             }
         } else { return }
         analysis = token
         Task.detached(priority: .utility) { [weak self] in
-            let finding = job()
+            let finding = await job()
             await self?.finishAnalysis(token, finding)
         }
     }
@@ -904,7 +905,7 @@ private final class CancelToken: @unchecked Sendable {
     /// Yerel takvime göre 1970'ten beri gün
     private var today: Int {
         let date = now()
-        let seconds = date.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: date))
+        let seconds = date.timeIntervalSince1970 + Double(LocalTime.zone(at: date).secondsFromGMT(for: date))
         return Int((seconds / 86_400).rounded(.down))
     }
 
@@ -1175,7 +1176,7 @@ private final class CancelToken: @unchecked Sendable {
             return
         }
         isSaveFailing = true
-        storageNotice = "Oyun kaydedilemiyor: \(error.localizedDescription)"
+        storageNotice = "Oyun kaydedilemiyor: \(error.explanation)"
         saveRetryTask?.cancel()
         saveRetryTask = later(timing.saveRetry) { $0.save() }
     }

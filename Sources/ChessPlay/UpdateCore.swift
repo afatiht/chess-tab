@@ -1,3 +1,4 @@
+#if !os(WASI)
 import Foundation
 
 /// "v1.2.3" biçimli sürüm. Sondaki sıfırlar önemsizdir (1.2 == 1.2.0); "-beta" gibi ekler ön sürüm sayılır.
@@ -285,3 +286,4 @@ private extension String {
         replacingOccurrences(of: pattern, with: template, options: .regularExpression)
     }
 }
+#endif

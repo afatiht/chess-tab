@@ -1,5 +1,10 @@
 import ChessCore
+#if os(WASI)
+import FoundationEssentials
+import WASILibc
+#else
 import Foundation
+#endif
 import Observation
 
 /// İki Mac'te ayrı ayrı ilerlemiş maçlar; hangisinin süreceğini kullanıcı seçer.
