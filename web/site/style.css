@@ -20,7 +20,7 @@ img { display: block; -webkit-user-drag: none; }
 h1 { font: 600 22px/1.2 var(--serif); }
 h2 { font: 600 15px/1.3 var(--serif); }
 em { font-style: normal; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sr { position: absolute; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .symbol { display: inline-grid; width: var(--size, 20px); height: var(--size, 20px); flex: none; place-items: center; }
 .symbol svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .accent { color: var(--accent); }
@@ -317,7 +317,7 @@ textarea:focus { box-shadow: inset 0 0 0 1.5px var(--accent) !important; outline
 .install { display: flex; align-items: flex-start; gap: 11px; } .install > div { flex: 1; display: grid; gap: 5px; } .install p { font-size: 13px; color: var(--secondary); } .install p .symbol { --size: 16px; vertical-align: -3px; }
 .install .button { justify-self: start; }
 
-.sheet-shade { position: fixed; inset: 0; background: rgb(0 0 0 / .42); z-index: 20; display: flex; align-items: flex-end; justify-content: center; animation: fade .2s; }
+.sheet-shade { position: absolute; inset: 0; background: rgb(0 0 0 / .42); z-index: 20; display: flex; align-items: flex-end; justify-content: center; animation: fade .2s; }
 .sheet { width: min(100%, 460px); max-height: 92%; display: flex; flex-direction: column; background: var(--background); border-radius: 20px 20px 0 0; padding: 10px 10px max(12px, env(safe-area-inset-bottom)); box-shadow: 0 -6px 30px rgb(0 0 0 / .35), inset 0 1px 0 var(--line); animation: rise .28s cubic-bezier(.2, .9, .3, 1); }
 .items { overflow-y: auto; min-height: 0; }
 .items button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 6px 12px; text-align: left; font-size: 15.5px; border-radius: 11px; }
@@ -325,8 +325,8 @@ textarea:focus { box-shadow: inset 0 0 0 1.5px var(--accent) !important; outline
 .items hr { border: 0; height: 1px; background: var(--line); margin: 4px 12px; }
 .sheet .close { min-height: 48px; margin-top: 8px; border-radius: 13px; background: var(--surface); font-weight: 600; flex: none; }
 @media (orientation: landscape) and (max-height: 520px) { .items { display: grid; grid-template-columns: 1fr 1fr; } .items hr { display: none; } .sheet { width: min(100%, 680px); } }
-.toast { position: fixed; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 66px); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 11px 17px; border-radius: 14px; background: var(--text); color: var(--background); font-size: 13.5px; font-weight: 500; z-index: 30; box-shadow: 0 4px 16px rgb(0 0 0 / .35); animation: appear .25s; }
-.celebration { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; }
+.toast { position: absolute; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 66px); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 11px 17px; border-radius: 14px; background: var(--text); color: var(--background); font-size: 13.5px; font-weight: 500; z-index: 30; box-shadow: 0 4px 16px rgb(0 0 0 / .35); animation: appear .25s; }
+.celebration { position: fixed; inset: 0 0 auto; width: 100%; height: 100vh; pointer-events: none; z-index: 15; }
 .stopped { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; } .stopped p { color: var(--secondary); max-width: 320px; } .stopped .big { max-width: 280px; margin-top: 8px; } .stopped img { border-radius: 20px; }
 
 /* Yatay telefonda ve geniş ekranda kartlar iki sütun */
@@ -348,6 +348,12 @@ textarea:focus { box-shadow: inset 0 0 0 1.5px var(--accent) !important; outline
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
 }
-/* Ana ekrandan açılınca iOS saati beyaz yazar; açık temalarda altına çerçeve rengi gelir. */
-@media (display-mode: standalone) { [data-dark=false] body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--frame); z-index: 1; } }
+/* Ana ekrandan açılınca içerik saatin altına uzanır. Oraya düz renkli, sabit bir şerit koymazsak iOS 26 başlığı bulanıklaştırır.
+   Saat beyaz yazılır; açık temalarda şerit bu yüzden çerçeve renginde. */
+@media (display-mode: standalone) {
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--background); z-index: 1; }
+  [data-dark=false] body::before { background: var(--frame); }
+  /* iOS burada %100 ve dvh'yi saat çubuğu kadar kısa verebiliyor, kökün altında kalanı da çizmiyor. Tarayıcı çubuğu olmadığından 100vh tam ekrandır. */
+  @supports (-webkit-touch-callout: none) { html, body, #app { height: 100vh; } }
+}
 @media (max-width: 360px) { .colors button { font-size: 12.5px; gap: 1px; } .colors img, .half { width: 20px; height: 20px; } }

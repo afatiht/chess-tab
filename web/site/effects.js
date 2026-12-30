@@ -68,7 +68,7 @@ export function celebrate() {
   const canvas = document.createElement("canvas");
   canvas.className = "celebration";
   document.body.append(canvas);
-  const width = (canvas.width = innerWidth * ratio()), height = (canvas.height = innerHeight * ratio());
+  const width = (canvas.width = canvas.clientWidth * ratio()), height = (canvas.height = canvas.clientHeight * ratio());
   const context = canvas.getContext("2d");
   const began = performance.now();
   let frame;
