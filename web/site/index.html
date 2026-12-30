@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>ChessTab · Kıraathanede satranç</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="description" content="Mahalle kıraathanesinde satranç: yedi müdavim, bir koç, günün bulmacası ve gerçek rakipler. İnternetsiz de oynanır.">
+<meta name="theme-color" content="#38231A">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ChessTab">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta property="og:title" content="ChessTab">
+<meta property="og:description" content="Mahalle kıraathanesinde satranç. Telefonunda, internetsiz de.">
+<meta property="og:image" content="icon-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="app.js">
+<link rel="preload" href="chesstab.wasm" as="fetch" type="application/wasm" crossorigin>
+<script src="early.js"></script>
+</head>
+<body>
+<div id="app"><main class="stopped"><img src="icon-192.png" alt="" width="84" height="84"><h1>ChessTab</h1><p>Çay demleniyor…</p></main></div>
+<div id="live" class="sr" role="status" aria-live="polite"></div>
+<noscript><p>ChessTab’ın çalışması için tarayıcıda JavaScript açık olmalı.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -129,7 +129,7 @@ public struct SyncConflict: Equatable, Sendable {
         pending?.cancel()
         pending = nil
         guard isRemoteReadable else {
-            problem = "Diğer Mac’teki oyun bu sürümde açılamıyor. ChessTab’ı güncelle."
+            problem = "Diğer cihazdaki oyun bu sürümde açılamıyor. ChessTab’ı güncelle."
             return
         }
         problem = nil

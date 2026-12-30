@@ -1,5 +1,9 @@
+#if os(WASI)
+import WASILibc
+#else
 import Dispatch
 import Foundation
+#endif
 
 /// 0...1 aralığında sRGB renk; doku matematiği bununla yapılır.
 struct RGB: Sendable {
@@ -39,7 +43,7 @@ struct SurfaceTexture: Sendable {
         var out = [UInt8](repeating: 255, count: side * side * 4)
         out.withUnsafeMutableBufferPointer { buffer in
             let target = PixelTarget(base: buffer.baseAddress!)
-            DispatchQueue.concurrentPerform(iterations: side) { y in
+            forEachRow(side) { y in
                 for x in 0..<side {
                     var c = RGB(0, 0, 0)
                     for j in 0..<samples {
@@ -227,6 +231,15 @@ struct SurfaceTexture: Sendable {
     private func inlaid(_ c: RGB, _ s: Cell, seam: RGB, width: Float, amount: Float) -> RGB {
         c.mixed(seam, s.fill(s.edge - width) * amount)
     }
+}
+
+/// Satırları çekirdeklere böler; WebAssembly tek çekirdektir.
+private func forEachRow(_ count: Int, _ body: @Sendable (Int) -> Void) {
+    #if os(WASI)
+    for row in 0..<count { body(row) }
+    #else
+    DispatchQueue.concurrentPerform(iterations: count, execute: body)
+    #endif
 }
 
 /// Örneklenen noktanın karesi; x, y merkezden -0.5...0.5.

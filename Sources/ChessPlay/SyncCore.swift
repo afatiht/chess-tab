@@ -95,7 +95,7 @@ extension SyncKey.ParseError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .badLength(let count):
-            return count == 0 ? "Diğer Mac’teki anahtarı buraya yapıştır." : "Anahtar eksik ya da fazla: CT’den sonra 36 harf ve rakam olmalı."
+            return count == 0 ? "Diğer cihazındaki anahtarı buraya yapıştır." : "Anahtar eksik ya da fazla: CT’den sonra 36 harf ve rakam olmalı."
         case .badCharacter(let character): return "Anahtarda “\(character)” olamaz. Yeniden bak."
         case .badChecksum: return "Anahtarda bir yanlışlık var. Harfleri yeniden denetle."
         }

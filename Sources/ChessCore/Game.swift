@@ -74,7 +74,12 @@ public struct Game: Sendable, Equatable {
 
     public func pgn(white: String, black: String, date: String) -> String {
         let r = result?.pgn ?? "*"
-        var s = "[Event \"ChessTab\"]\n[Site \"macOS\"]\n[Date \"\(date)\"]\n[White \"\(white)\"]\n[Black \"\(black)\"]\n[Result \"\(r)\"]\n"
+        #if os(WASI)
+        let site = "Web"
+        #else
+        let site = "macOS"
+        #endif
+        var s = "[Event \"ChessTab\"]\n[Site \"\(site)\"]\n[Date \"\(date)\"]\n[White \"\(white)\"]\n[Black \"\(black)\"]\n[Result \"\(r)\"]\n"
         if startFEN != Position.startFEN { s += "[SetUp \"1\"]\n[FEN \"\(startFEN)\"]\n" }
         s += "\n"
         var n = positions[0].fullmoveNumber

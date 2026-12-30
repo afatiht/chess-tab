@@ -47,6 +47,10 @@ import Foundation
         try SelfTest.check(crypto.room.count == 64 && crypto.room != SyncCrypto(key: SyncKey()).room, "Oda kimliği hatalı")
         try SelfTest.check(try crypto.open(crypto.seal(sample)) == sample, "Şifre çözülemedi")
         try SelfTest.check((try? SyncCrypto(key: SyncKey()).open(crypto.seal(sample))) == nil, "Yanlış anahtar yükü açtı")
+        // Web sürümünün (web/site/relay.js) ürettiği örnek: ikisi aynı odada buluşmalı ve birbirini okuyabilmeli
+        let web = SyncCrypto(key: try SyncKey(parsing: "CT-JJM8-SSX0-1BD3-8JXS-ZYQ5-3AC6-88SQ-F3JK-27BJ"))
+        try SelfTest.check(web.room == "e2ee54f689679701d243134610e0e6c6252c59fc3b2f7a0d17e8e1f3f52e685f", "Web sürümüyle oda kimliği tutmuyor")
+        try SelfTest.check(try Data(base64Encoded: "AQIDBAUGBwgJCgsMxl7RqUMe/Y8q9N4nWVF9DqIYoJ9A+g==").map(web.open) == sample, "Web sürümünün yükü açılamadı")
         SelfTest.pass("anahtar ve şifreleme")
 
         a.store.newGame(color: .white, opponent: Opponent.all[0])

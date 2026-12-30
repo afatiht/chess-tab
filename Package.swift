@@ -1,7 +1,7 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-var products: [Product] = [.library(name: "ChessCore", targets: ["ChessCore"])]
+var products: [Product] = [.library(name: "ChessCore", targets: ["ChessCore"]), .library(name: "ChessPlay", targets: ["ChessPlay"])]
 var targets: [Target] = [
     .target(name: "ChessCore"),
     .target(name: "ChessPlay", dependencies: ["ChessCore"]),

@@ -11,8 +11,8 @@ public enum WebHost {
     nonisolated(unsafe) public static var names: () -> [String] = { [] }
     /// Oyuncunun saat diliminin o andaki farkı
     nonisolated(unsafe) public static var secondsFromGMT: (Date) -> Int = { _ in 0 }
-    /// Aramayı yapan işçi: rakibin mi, JSON soru → JSON cevap
-    nonisolated(unsafe) public static var ask: (Bool, String) async -> String? = { _, _ in nil }
+    /// Aramayı yapan işçi: rakibin mi, JSON soru, vazgeçildi mi → JSON cevap
+    nonisolated(unsafe) public static var ask: (Bool, String, @escaping () -> Bool) async -> String? = { _, _, _ in nil }
 }
 
 struct WebStorageError: LocalizedError {

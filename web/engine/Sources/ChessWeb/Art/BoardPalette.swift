@@ -1,0 +1,1 @@
+../../../../../Sources/ChessTab/Theme/BoardPalette.swift

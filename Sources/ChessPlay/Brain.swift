@@ -5,7 +5,7 @@ enum Brain {
     static func move(of opponent: Opponent, in game: Game, engine: ChessEngine, seed: UInt64,
                      isCancelled: @escaping @Sendable () -> Bool) async -> Move? {
         #if os(WASI)
-        return await ask(.move(opponentID: opponent.id, seed: seed), about: game)?.move
+        return await ask(.move(opponentID: opponent.id, seed: seed), about: game, isCancelled)?.move
         #else
         return opponent.chooseMove(in: game, engine: engine, seed: seed, isCancelled: isCancelled)
         #endif
@@ -14,7 +14,7 @@ enum Brain {
     static func review(of game: Game, engine: ChessEngine, moveTime: Double,
                        isCancelled: @escaping @Sendable () -> Bool) async -> MoveReview? {
         #if os(WASI)
-        return await ask(.review(moveTime: moveTime), about: game)?.review
+        return await ask(.review(moveTime: moveTime), about: game, isCancelled)?.review
         #else
         return Coach.reviewLastMove(of: game, engine: engine, moveTime: moveTime, isCancelled: isCancelled)
         #endif
@@ -23,7 +23,7 @@ enum Brain {
     static func best(in game: Game, engine: ChessEngine, moveTime: Double,
                      isCancelled: @escaping @Sendable () -> Bool) async -> ScoredMove? {
         #if os(WASI)
-        guard let answer = await ask(.best(moveTime: moveTime), about: game), let move = answer.move else { return nil }
+        guard let answer = await ask(.best(moveTime: moveTime), about: game, isCancelled), let move = answer.move else { return nil }
         return ScoredMove(move: move, score: answer.score ?? 0, pv: [move])
         #else
         return engine.search(game.position, history: Array(game.positions.dropLast()),
@@ -56,12 +56,12 @@ struct BrainAnswer: Codable {
 }
 
 extension Brain {
-    private static func ask(_ kind: BrainRequest.Kind, about game: Game) async -> BrainAnswer? {
+    private static func ask(_ kind: BrainRequest.Kind, about game: Game, _ isCancelled: @escaping () -> Bool) async -> BrainAnswer? {
         let request = BrainRequest(kind: kind, startFEN: game.startFEN, moves: game.moves.map(\.uci), declared: game.declared)
         guard let data = try? JSONEncoder().encode(request) else { return nil }
         var isOpponent = false
         if case .move = kind { isOpponent = true }
-        guard let answer = await WebHost.ask(isOpponent, String(decoding: data, as: UTF8.self)) else { return nil }
+        guard let answer = await WebHost.ask(isOpponent, String(decoding: data, as: UTF8.self), isCancelled) else { return nil }
         return try? JSONDecoder().decode(BrainAnswer.self, from: Data(answer.utf8))
     }
 }
