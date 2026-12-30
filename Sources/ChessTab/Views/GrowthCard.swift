@@ -98,7 +98,7 @@ import SwiftUI
 
     private func ratingPlot(_ slice: PlayerProgress.Slice) -> some View {
         let last = slice.points.count - 1
-        return Plot(label: "Puanının seyri", value: spoken(slice), ticks: slice.ticks, range: slice.range, ranks: slice.ranks,
+        return Plot(label: "Puanının seyri", value: spoken(slice), ticks: slice.ticks, range: slice.range, lines: slice.thresholds,
                     count: slice.points.count, pick: $pick, mark: (min(pick ?? last, last), point(slice).rating)) { scale in
             let curve = slice.points.map { scale.point($0.id, Double($0.rating)) }
             Path { path in
@@ -116,7 +116,7 @@ import SwiftUI
 
     private func accuracyPlot(_ slice: PlayerProgress.Slice) -> some View {
         let mark = pick.flatMap { index in slice.accuracies.first { $0.id == index } }.map { ($0.id, $0.value) }
-        return Plot(label: "İsabetinin seyri", value: spoken(slice), ticks: slice.accuracyTicks, range: slice.accuracyRange, ranks: [],
+        return Plot(label: "İsabetinin seyri", value: spoken(slice), ticks: slice.accuracyTicks, range: slice.accuracyRange, lines: [],
                     count: slice.points.count, pick: $pick, mark: mark) { scale in
             Path { path in
                 for item in slice.accuracies {
@@ -204,7 +204,7 @@ struct PlotScale {
     let value: String
     let ticks: [Int]
     let range: ClosedRange<Int>
-    let ranks: [Rank]
+    let lines: [PlayerProgress.Slice.Threshold]
     let count: Int
     @Binding var pick: Int?
     /// Noktayla gösterilen maç ve değeri
@@ -257,7 +257,7 @@ struct PlotScale {
             }
             .stroke(theme.text.opacity(0.10), lineWidth: 1)
             ink(scale)
-            ForEach(ranks) { rank in threshold(rank, y: scale.y(Double(rank.floor)), scale) }
+            ForEach(lines) { line in threshold(line, y: scale.y(Double(line.rank.floor)), scale) }
             if let pick {
                 Rectangle()
                     .fill(theme.text.opacity(0.5))
@@ -275,18 +275,20 @@ struct PlotScale {
     }
 
     /// Kesik çizgi ve derecenin adı; tepeye yakınsa ad çizginin altına iner.
-    @ViewBuilder private func threshold(_ rank: Rank, y: CGFloat, _ scale: PlotScale) -> some View {
+    @ViewBuilder private func threshold(_ line: PlayerProgress.Slice.Threshold, y: CGFloat, _ scale: PlotScale) -> some View {
         Path { path in
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: scale.size.width, y: y))
         }
         .stroke(theme.text.opacity(0.42), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-        Text(verbatim: "\(rank.name) \(rank.floor)")
+        Text(verbatim: "\(line.rank.name) \(line.rank.floor)")
             .font(.system(size: 10))
             .foregroundStyle(theme.text)
             .fixedSize()
             .shadow(color: theme.surface, radius: 1.5)
             .shadow(color: theme.surface, radius: 1.5)
-            .offset(x: 4, y: y < 16 ? y + 2 : y - 15)
+            .padding(.horizontal, 4)
+            .frame(width: scale.size.width, alignment: line.isTrailing ? .trailing : .leading)
+            .offset(y: y < 16 ? y + 2 : y - 15)
     }
 }

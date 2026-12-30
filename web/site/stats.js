@@ -41,7 +41,7 @@ function Plot({ name, ticks, low, high, marks, count, pick, dot, body, choose, m
       onkeydown: (event) => { const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, Home: -count, End: count }[event.key]; if (event.key === "Escape") choose(null); else if (step) { event.preventDefault(); move(step); } },
     },
       h("div", { class: "ink", html: `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${body(x, y)}</svg>` }),
-      (marks ?? []).map((mark) => h("em", { key: mark.name, class: y(mark.floor) < 14 ? "under" : null, style: `top:${y(mark.floor)}%` }, h("span", null, `${mark.name} ${mark.floor}`))),
+      (marks ?? []).map((mark) => h("em", { key: mark.name, class: `${y(mark.floor) < 14 ? "under " : ""}${mark.isTrailing ? "trailing" : ""}`, style: `top:${y(mark.floor)}%` }, h("span", null, `${mark.name} ${mark.floor}`))),
       pick != null && h("i", { key: "line", class: "crosshair", style: `left:${x(pick)}%` }),
       dot != null && h("i", { key: "dot", class: "dot", style: `left:${x(pick ?? count - 1)}%;top:${y(dot)}%` })));
 }

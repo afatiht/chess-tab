@@ -274,7 +274,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .entry.plain { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; } .halves { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .rank { display: flex; align-items: center; gap: 12px; } .rank > div { flex: 1; min-width: 0; }
-.rank b { display: block; font: 600 24px/1.15 var(--serif); } .rank span { color: var(--secondary); font-size: 14px; } .rank strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rank b { display: block; font: 600 24px/1.15 var(--serif); } .rank div span { color: var(--secondary); font-size: 14px; } .rank strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rank > small { align-self: flex-start; padding-top: 6px; color: var(--secondary); font-size: 12.5px; white-space: nowrap; }
 .climb { display: flex; align-items: center; gap: 9px; color: var(--secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .climb i { flex: 1; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 20%, transparent); overflow: hidden; } .climb b { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
@@ -293,7 +293,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .ink .area { opacity: .1; } .ink .curve { stroke-width: 2; opacity: 1; stroke-linejoin: round; stroke-linecap: round; }
 .ink .spot { stroke: var(--secondary); stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .75; }
 .canvas em { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed color-mix(in srgb, var(--text) 42%, transparent); pointer-events: none; }
-.canvas em span { position: absolute; left: 4px; bottom: 2px; font-size: 11px; line-height: 1.2; color: var(--text); text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface); } .canvas em.under span { bottom: auto; top: 2px; }
+.canvas em span { position: absolute; left: 4px; bottom: 2px; font-size: 11px; line-height: 1.2; color: var(--text); text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface); } .canvas em.under span { bottom: auto; top: 2px; } .canvas em.trailing span { left: auto; right: 4px; }
 .crosshair { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--text) 50%, transparent); pointer-events: none; }
 .canvas .dot { position: absolute; width: 13px; height: 13px; margin: -6.5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); pointer-events: none; }
 .ends { display: flex; justify-content: space-between; padding-left: 34px; margin-top: -4px; font-size: 11.5px; color: var(--secondary); font-variant-numeric: tabular-nums; }

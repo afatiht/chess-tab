@@ -126,8 +126,22 @@ public struct PlayerProgress: Sendable, Equatable {
             let ratings = points.map(\.rating)
             return (ratings.min() ?? 800) - 20 ... (ratings.max() ?? 800) + 20
         }
-        /// Grafiğin içinden geçen derece sınırları
-        public var ranks: [Rank] { Rank.all.filter { $0.floor > range.lowerBound && $0.floor < range.upperBound } }
+        /// Grafiğin içinden geçen derece sınırı
+        public struct Threshold: Identifiable, Sendable, Equatable {
+            public let rank: Rank
+            /// Adı sağ uca yazılır: solda eğrinin üstüne binerdi.
+            public let isTrailing: Bool
+            public var id: Int { rank.floor }
+        }
+        public var thresholds: [Threshold] {
+            let range = range, edge = max(1, points.count * 3 / 10)
+            return Rank.all.filter { $0.floor > range.lowerBound && $0.floor < range.upperBound }.map { rank in
+                // Yazı çizginin hemen üstünde, genişliğin üçte birinden kısadır.
+                let covered = rank.floor...rank.floor + (range.upperBound - range.lowerBound) / 8
+                func hits(_ part: ArraySlice<Point>) -> Int { part.filter { covered.contains($0.rating) }.count }
+                return Threshold(rank: rank, isTrailing: hits(points.prefix(edge)) > hits(points.suffix(edge)))
+            }
+        }
         /// Puan ekseninde yazılan değerler
         public var ticks: [Int] {
             let span = range.upperBound - range.lowerBound, step = [10, 20, 50, 100, 200, 500].first { span / $0 <= 4 } ?? 1000

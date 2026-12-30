@@ -203,7 +203,14 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(all.points.count, 46); XCTAssertEqual(all, hundred)
         XCTAssertEqual([all.wins, all.draws, all.losses], [p.stats.wins, p.stats.draws, p.stats.losses])
         for rating in all.points.map(\.rating) { XCTAssertTrue(all.range.contains(rating)) }
-        for rank in all.ranks { XCTAssertTrue(all.range.contains(rank.floor)) }
+        for line in all.thresholds { XCTAssertTrue(all.range.contains(line.rank.floor)) }
+        // Eğri sınırı solda aşıyorsa ad sağa, sağda aşıyorsa sola yazılır.
+        func trailing(_ ratings: [Int]) -> [Bool] {
+            var stats = PlayerStats(); stats.ratingHistory = ratings; stats.rating = ratings.last!; stats.wins = ratings.count - 1
+            return PlayerProgress(stats: stats, games: [], now: start).slice(nil).thresholds.map(\.isTrailing)
+        }
+        XCTAssertEqual(trailing([890, 905, 910, 930, 950, 970, 990, 1010, 1030, 1050]), [true])
+        XCTAssertEqual(trailing([800, 810, 820, 830, 840, 850, 860, 880, 900, 910]), [false])
         XCTAssertEqual(p.spans, [10, 30, nil]); XCTAssertEqual(p.usualSpan, 30); XCTAssertEqual(progress(ledger(10)).spans, [nil])
         XCTAssertEqual([ten.first, ten.last, all.first, all.last], [36, 45, 1, 45])
         for slice in [ten, all, progress(ledger(3)).slice(nil)] {

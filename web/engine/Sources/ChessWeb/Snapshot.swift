@@ -148,6 +148,7 @@ struct ProgressView: Encodable {
     struct Line: Encodable {
         var name: String
         var floor: Int
+        var isTrailing: Bool
     }
     struct Row: Encodable {
         var id, opponent, outcome, letter, title, when, detail: String
@@ -199,7 +200,7 @@ struct ProgressView: Encodable {
             .init(rating: $0.rating, caption: $0.caption, change: $0.game?.change, accuracy: accuracies[$0.id]?.value, trend: accuracies[$0.id]?.trend)
         },
         first: slice.first, last: slice.last, low: slice.range.lowerBound, high: slice.range.upperBound, ticks: slice.ticks,
-        lines: slice.ranks.map { .init(name: $0.name, floor: $0.floor) },
+        lines: slice.thresholds.map { .init(name: $0.rank.name, floor: $0.rank.floor, isTrailing: $0.isTrailing) },
         accuracyLow: slice.accuracyRange.lowerBound, accuracyTicks: slice.accuracyTicks, change: slice.change,
         score: slice.score, accuracy: slice.averageAccuracy, moves: slice.averageMoves,
         rows: progress.games.suffix(rows).reversed().map {
