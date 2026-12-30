@@ -489,8 +489,9 @@ import XCTest
         s.newGame(color: .white, opponent: Opponent.all.last!)
         s.manualFlip = true
         play(s, "e2e4")
-        // saveNow yok: uygulama aniden öldürülmüş gibi
-        await pause(0.4)
+        // saveNow yok: uygulama aniden öldürülmüş gibi. Kayıt arka planda yazılır, yavaş makinede ne kadar süreceği belli olmaz.
+        let file = StateFile(directory: directory)
+        await wait("kayıt") { file.load().state?.match?.game == s.game }
         let r = makeStore()
         XCTAssertEqual(r.game, s.game)
         XCTAssertEqual(r.opponent, s.opponent)
