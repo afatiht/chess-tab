@@ -83,8 +83,8 @@ async function copy(text, key) {
   clearTimeout(copy.timer);
   copy.timer = setTimeout(() => set({ copied: null }), 1600);
 }
-const CopyButton = ({ label, id, text, stacked, disabled }) => Button({
-  label: ui.copied === id ? "Kopyalandı" : label, icon: ui.copied === id ? "check" : "copy", stacked, disabled, onclick: () => copy(text(), id),
+const CopyButton = ({ label, done = "Kopyalandı", id, text, stacked, disabled }) => Button({
+  label: ui.copied === id ? done : label, icon: ui.copied === id ? "check" : "copy", stacked, disabled, onclick: () => copy(text(), id),
 });
 async function paste(done) { try { done((await navigator.clipboard.readText()).trim()); } catch { toast("Pano okunamadı. Alana basılı tutup yapıştır."); } }
 
@@ -280,7 +280,7 @@ function ResultCard({ store }) {
       store.accuracy != null && Figure({ value: `%${store.accuracy}`, caption: "isabet" }),
       Figure({ value: state.stats.rating, caption: store.ending.change != null ? `puan (${signed(store.ending.change)})` : "puanın" })),
     BigButton({ label: `Rövanş: bu kez ${store.player === "w" ? "siyahla" : "beyazla"}`, onclick: () => act("rematch") }),
-    Row({}, Button({ label: "Yeni oyun", onclick: () => go("newGame") }), Button({ label: "Gelişimin", onclick: () => go("stats") }), CopyButton({ label: "PGN", id: "card-pgn", text: () => act("pgn").text })));
+    Row({}, Button({ label: "Yeni oyun", onclick: () => go("newGame") }), Button({ label: "Gelişimin", onclick: () => go("stats") }), CopyButton({ label: "PGN", done: "Tamam", id: "card-pgn", text: () => act("pgn").text })));
 }
 
 // MARK: Gerçek rakip masası

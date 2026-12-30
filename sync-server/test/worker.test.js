@@ -140,16 +140,16 @@ test("sesi kesilen bağlantı sayılmaz ve yer tutmaz", async () => {
 test("dürüst patlama beklemeden geçer, sürekli yazma yavaşlar ama kapanmaz", async () => {
   const mf = await relay({ RATE: "{ burst: 1000, perSecond: 1000 }", ROOM_RATE: "{ burst: 20, perSecond: 10 }" });
   const a = await Client.connect(mf, room("f")), b = await Client.connect(mf, room("f"));
-  let started = Date.now();
+  const started = Date.now();
   for (let rev = 0; rev < 20; rev++) assert.equal((await (rev % 2 ? a : b).put(rev)).type, "ack");
   assert.ok(Date.now() - started < 1500, "patlama gecikti");
-  started = Date.now();
   // Beklerken ikisi birden yazar: biri kazanır, öteki yeni hali alır.
   for (let rev = 20; rev < 30; rev++) {
     const answers = await Promise.all([a.put(rev), b.put(rev)]);
     assert.deepEqual(answers.map((m) => m.type).sort(), ["ack", "conflict"]);
   }
-  assert.ok(Date.now() - started > 700, "sınır işlemedi");
+  // Baştan ölçülür: patlama yavaş makinede uzarsa hak o sırada da birikir. 30 yazma, 20 hak, saniyede 10 yeni hak: en az 1 sn.
+  assert.ok(Date.now() - started > 950, "sınır işlemedi");
   assert.equal(a.closed ?? b.closed, undefined);
 });
 
