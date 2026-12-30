@@ -59,7 +59,7 @@ import SwiftUI
                     Button("Gelişimin", action: openStats)
                         .buttonStyle(CompactButtonStyle())
                         .help("Dereceni, gelişim grafiğini ve geçmiş oyunlarını aç")
-                    CopyButton(title: "PGN") { store.pgn }
+                    CopyButton(title: "PGN", doneTitle: "Tamam") { store.pgn }
                         .help("Oyunun kaydını panoya kopyala")
                 }
             }

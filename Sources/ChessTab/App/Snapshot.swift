@@ -122,6 +122,7 @@ import SwiftUI
         settings.preferredBoardSize = 320
         try shootPart("istatistik-320", StatsCards(store: regular, isShared: false) {})
         try shoot("yeni-oyun-320", regular, .newGame)
+        try shoot("sonuc-320", regular)
         let black = try makeStore("siyah")
         play(black, as: .black, moves: ["e7e5", "b8c6", "g8f6", "f8e7", "e8g8", "d7d6", "c8e6", "h7h6"], count: 4)
         try shoot("siyah-320", black)

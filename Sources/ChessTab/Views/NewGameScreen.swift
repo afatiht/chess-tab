@@ -23,8 +23,9 @@ import SwiftUI
 
     var body: some View {
         VStack(spacing: Gap.m) {
-            ScreenHeader(title: "Müdavimler") { navigate(.game) }
-                .overlay(alignment: .trailing) { RankButton(rating: store.stats.rating) { navigate(.stats) } }
+            ScreenHeader(title: "Müdavimler", back: { navigate(.game) }) {
+                RankButton(rating: store.stats.rating) { navigate(.stats) }
+            }
             // Listenin dışında: seçili rakibe kaydırınca gözden kaybolmasın.
             if let duels { DuelEntryCard(hub: duels) { navigate(.tables) } }
             opponentList
@@ -104,10 +105,20 @@ import SwiftUI
     @State private var hovering = false
 
     var body: some View {
+        let rank = Rank.of(rating).name
+        // Dar pencerede kısalır.
+        ViewThatFits(in: .horizontal) {
+            button("\(rank) · \(rating) puan")
+            button("\(rank) · \(rating)")
+            button("\(rating) puan")
+        }
+    }
+
+    private func button(_ text: String) -> some View {
         Button(action: open) {
             HStack(spacing: Gap.xs + 2) {
                 RankAvatar(size: 22)
-                Text(verbatim: "\(Rank.of(rating).name) · \(rating) puan")
+                Text(verbatim: text)
                     .font(.system(size: 12.5, weight: .semibold, design: .serif))
                     .monospacedDigit()
                     .foregroundStyle(theme.text)

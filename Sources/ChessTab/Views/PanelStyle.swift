@@ -190,10 +190,11 @@ extension MoveQuality {
     }
 }
 
-/// Alt ekranların başlığı: geri düğmesi + ad.
-@MainActor struct ScreenHeader: View {
+/// Alt ekranların başlığı: geri düğmesi + ad, istenirse sağda bir düğme.
+@MainActor struct ScreenHeader<Accessory: View>: View {
     let title: String
     let back: () -> Void
+    @ViewBuilder let accessory: Accessory
     @Environment(\.boardTheme) private var theme
 
     var body: some View {
@@ -205,16 +206,24 @@ extension MoveQuality {
                 .foregroundStyle(theme.text)
                 .accessibilityAddTraits(.isHeader)
                 .allowsHitTesting(false)
+                .fixedSize()
             Spacer(minLength: 0)
+            // Başlıktan kalan bütün yer önce ona sorulur.
+            accessory.layoutPriority(1)
         }
         .frame(height: PanelMetrics.header)
         .background(WindowDragHandle())
     }
 }
 
+extension ScreenHeader where Accessory == EmptyView {
+    init(title: String, back: @escaping () -> Void) { self.init(title: title, back: back) { EmptyView() } }
+}
+
 /// Panoya kopyalar ve bunu düğmenin üstünde bildirir.
 @MainActor struct CopyButton: View {
     let title: String
+    var doneTitle = "Kopyalandı"
     let text: () -> String
     @State private var copies = 0
     @State private var showsDone = false
@@ -225,7 +234,7 @@ extension MoveQuality {
             showsDone = true
             copies += 1
         } label: {
-            Label(showsDone ? "Kopyalandı" : title, systemImage: showsDone ? "checkmark" : "doc.on.doc")
+            Label(showsDone ? doneTitle : title, systemImage: showsDone ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(CompactButtonStyle())
         .task(id: copies) {
