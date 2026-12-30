@@ -50,13 +50,14 @@ import XCTest
         XCTAssertTrue(s.drop(from: m.from, to: m.to))
     }
     /// Verilen hamlelerin oynandığı bir maçla açılmış masa
-    private func seat(_ moves: [String], color: PieceColor = .white, opponent: String = "cirak", _ change: (inout Match) -> Void = { _ in }) -> GameStore {
+    private func seat(_ moves: [String], color: PieceColor = .white, opponent: String = "cirak", ledger: SyncLedger = SyncLedger(),
+                      _ change: (inout Match) -> Void = { _ in }) -> GameStore {
         var match = Match(game: Game(startFEN: Position.startFEN, uciMoves: moves)!, playerColor: color, opponentID: opponent, startedAt: clock)
         change(&match)
         // Önceki masanın sıradaki kaydı bu dosyanın üstüne yazmasın.
         directory = directory.appendingPathComponent("masa")
         let file = StateFile(directory: directory)
-        file.save(SavedState(match: match, puzzle: nil, stats: PlayerStats(), ledger: SyncLedger(),
+        file.save(SavedState(match: match, puzzle: nil, stats: PlayerStats(), ledger: ledger,
                              device: DeviceIdentity(id: "test", host: nil), syncBase: nil))
         file.flush()
         return makeSlowStore()
@@ -72,6 +73,60 @@ import XCTest
     private final class Box { var events: [GameEvent] = [] }
 
     // MARK: Seçim ve hamle
+    /// Koç son hamleyi bitişten sonra yorumlar; isabet geçmişe o zaman girer ve yeniden açılınca da durur.
+    func testFinishedGameEntersHistoryWithAccuracy() async {
+        settings.coachOn = true
+        let s = seat(beforeScholarsMate) { match in
+            for i in [0, 2, 4] { match.reviews[i] = MoveReview(quality: .good, loss: 1, bestUCI: "e2e4", bestSAN: nil, comment: "", evaluation: 20) }
+        }
+        XCTAssertEqual(s.progress.games, [])
+        play(s, "h5f7")
+        XCTAssertEqual(s.progress.games.count, 1)
+        await wait("isabet") { s.progress.games.first?.accuracy != nil }
+        let game = s.progress.games[0]
+        XCTAssertEqual(game.accuracy, s.accuracy.map { Int($0.rounded()) })
+        XCTAssertEqual(game.outcome, .win); XCTAssertEqual(game.moves, 4); XCTAssertEqual(game.change, s.ratingChange); XCTAssertEqual(game.rating, s.stats.rating)
+        XCTAssertTrue(game.detail.hasSuffix("4 hamle · mat"), game.detail)
+        s.saveNow()
+        XCTAssertEqual(makeSlowStore().progress, s.progress)
+        s.resetStats()
+        XCTAssertEqual(s.progress.games, [])
+    }
+
+    /// Koç yetişmeden yeni oyuna geçilirse o ana dek yorumlanan hamlelerin isabeti yazılır.
+    func testLeavingEarlyStillKeepsAccuracy() async {
+        settings.coachOn = true
+        let s = seat(beforeScholarsMate) { match in
+            for i in [0, 2, 4] { match.reviews[i] = MoveReview(quality: .good, loss: 1, bestUCI: "e2e4", bestSAN: nil, comment: "", evaluation: 20) }
+        }
+        play(s, "h5f7")
+        s.newGame(color: .white, opponent: Opponent.all[1])
+        XCTAssertNotNil(s.progress.games.first?.accuracy)
+    }
+
+    func testShowcaseHistoryIsConsistent() async {
+        let s = makeSlowStore()
+        s.showcaseHistory()
+        XCTAssertEqual(s.progress.games.count, s.stats.games); XCTAssertEqual(s.progress.games.last?.rating, s.stats.rating)
+        XCTAssertNil(s.progress.rivalryNote); XCTAssertGreaterThan(s.progress.slice(nil).accuracies.count, 50)
+    }
+
+    func testPromotionIsAnnounced() async {
+        func finish(after wins: Int) -> GameStore {
+            var ledger = SyncLedger()
+            for i in 0..<wins { _ = ledger.record(id: "\(i)", score: 1, against: Opponent.all.last!, device: "test", now: clock) }
+            let s = seat(beforeScholarsMate, opponent: Opponent.all.last!.id, ledger: ledger)
+            XCTAssertNil(s.promotion)
+            play(s, "h5f7")
+            return s
+        }
+        XCTAssertNil(finish(after: 1).promotion)
+        let s = finish(after: 2)
+        XCTAssertGreaterThanOrEqual(s.stats.rating, 900)
+        XCTAssertEqual(s.promotion?.name, "Başkalfa"); XCTAssertEqual(s.resultNote, "Derecen yükseldi: Başkalfa.")
+        XCTAssertNil(finish(after: 3).promotion)
+    }
+
     func testInitialState() async {
         let s = makeStore()
         XCTAssertEqual(s.ply, 0)

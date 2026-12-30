@@ -66,6 +66,7 @@ import SwiftUI
         if resultCard.isVisible, store.mode == .match, store.isLive, let result = store.result {
             GameOverCard(store: store, result: result,
                          newGame: { navigate(.newGame) },
+                         openStats: { navigate(.stats) },
                          dismiss: { withAnimation(.easeOut(duration: 0.2)) { resultCard.isVisible = false } })
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
@@ -160,7 +161,7 @@ import SwiftUI
                 let puzzle = DailyPuzzleInfo(store: store).puzzle
                 if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
             }
-            Button("Defter") { navigate(.stats) }
+            Button("Defter ve istatistikler") { navigate(.stats) }
             Divider()
             Button("PGN kopyala") { PanelText.copy(store.pgn) }
                 .disabled(store.mode != .match || store.game.moves.isEmpty)

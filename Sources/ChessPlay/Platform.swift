@@ -36,14 +36,29 @@ enum LocalTime {
 
     /// PGN'deki "2026.03.09" yazımı
     static func pgnDate(_ date: Date) -> String {
+        let c = parts(of: date)
+        return "\(padded(c.year, 4)).\(padded(c.month, 2)).\(padded(c.day, 2))"
+    }
+
+    private static let months = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
+
+    /// "28 Ara 21:40"; `year`dan başka yıldaysa "28 Ara 2025"
+    static func stamp(_ date: Date, year: Int) -> String {
+        let c = parts(of: date), day = "\(c.day ?? 1) \(months[((c.month ?? 1) - 1) % 12])"
+        return c.year == year ? "\(day) \(padded(c.hour, 2)):\(padded(c.minute, 2))" : "\(day) \(c.year ?? 0)"
+    }
+
+    static func year(of date: Date) -> Int { parts(of: date).year ?? 0 }
+
+    private static func parts(of date: Date) -> DateComponents {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone(at: date)
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        func padded(_ value: Int?, _ width: Int) -> String {
-            let digits = String(value ?? 0)
-            return String(repeating: "0", count: max(0, width - digits.count)) + digits
-        }
-        return "\(padded(c.year, 4)).\(padded(c.month, 2)).\(padded(c.day, 2))"
+        return calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+    }
+
+    private static func padded(_ value: Int?, _ width: Int) -> String {
+        let digits = String(value ?? 0)
+        return String(repeating: "0", count: max(0, width - digits.count)) + digits
     }
 }
 

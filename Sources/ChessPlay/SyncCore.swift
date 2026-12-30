@@ -363,6 +363,8 @@ public struct SyncPayload: Codable, Sendable, Equatable {
 
     static let currentVersion = 1
     static let sizeLimit = 60_000
+    /// Geçmişten taşınan en yeni maçlar; yer daralınca en az `leastHistory` kadarı kalır.
+    static let mostHistory = 200, leastHistory = 40
 
     var version = SyncPayload.currentVersion
     public var game: SyncGame
@@ -380,15 +382,41 @@ public struct SyncPayload: Codable, Sendable, Equatable {
         self = payload
     }
 
-    public func encoded() throws -> Data {
+    public func encoded() throws -> Data { try Self.encoder.encode(self) }
+
+    private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(self)
+        return encoder
     }
 
-    /// Sınıra sığmayan yükten önce en eski koç yorumlarının ayrıntılı metni, sonra kısa metni, en son yorumların kendisi düşer.
-    /// Yine sığmazsa nil.
+    /// Sınıra sığan hali. Önce geçmişin en eski maçları, sonra koç yorumları azalır; yine sığmazsa nil.
+    /// İki taraf aynı defteri ve maçı biliyorsa aynı sonucu bulur, yoksa birbirlerinin yazdığını sonsuza dek düzeltirlerdi.
     func fitted(to limit: Int = SyncPayload.sizeLimit) -> SyncPayload? {
+        var whole = self
+        whole.ledger.history = ledger.history.newest(Self.mostHistory)
+        guard let size = try? whole.encoded().count else { return nil }
+        if size <= limit { return whole }
+
+        // Her maçın yükteki payı: kendisi ve ayıracı
+        let encoder = Self.encoder
+        let games = whole.ledger.history.newestFirst.map { ($0.key, $0.value, ((try? encoder.encode([$0.key: $0.value]).count) ?? 0) - 1) }
+        let least = games.prefix(Self.leastHistory).reduce(0) { $0 + $1.2 }
+        var bare = self
+        bare.ledger.history = [:]
+        guard var payload = bare.withFewerReviews(limit: limit - least) ?? bare.withFewerReviews(limit: limit),
+              let used = try? payload.encoded().count else { return nil }
+        var room = limit - used
+        for (id, entry, size) in games {
+            room -= size
+            guard room >= 0 else { break }
+            payload.ledger.history[id] = entry
+        }
+        return payload
+    }
+
+    /// Önce en eski koç yorumlarının ayrıntılı metni, sonra kısa metni, en son yorumların kendisi düşer.
+    private func withFewerReviews(limit: Int) -> SyncPayload? {
         var payload = self
         while let size = try? payload.encoded().count {
             if size <= limit { return payload }

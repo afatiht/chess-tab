@@ -148,7 +148,8 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertGreaterThan(try payload.encoded().count, SyncPayload.sizeLimit)
         let fitted = try XCTUnwrap(payload.fitted())
         XCTAssertLessThanOrEqual(try fitted.encoded().count, SyncPayload.sizeLimit)
-        XCTAssertEqual(fitted.game.moves, g.moves); XCTAssertEqual(fitted.ledger, ledger)
+        XCTAssertEqual(fitted.game.moves, g.moves); XCTAssertEqual(fitted.ledger.logs, ledger.logs)
+        XCTAssertGreaterThanOrEqual(fitted.ledger.history.count, SyncPayload.leastHistory)
         // Şifreli hali (28 bayt ek, base64, zarf) rölenin 96 KB sınırına sığar.
         XCTAssertLessThan((SyncPayload.sizeLimit + 28) * 4 / 3 + 100, 96 * 1024)
         // Kısaltılmışı alan taraf, uzunu bilen tarafla sonsuz atışmaya girmez.

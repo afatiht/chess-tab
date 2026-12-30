@@ -37,6 +37,13 @@ Paketlenmeden (`swift run`) çalışan kopyada tek kopya koruması yoktur; kurul
 
 `state.json` ayrıca defteri (`ledger`), cihaz kimliğini ve maçın izini taşır. 1.0.0 kaydında bunlar yoktur; eldeki istatistik toplamı bu cihazın tabanı olur. `stats` alanı yalnız özettir, 1.0.0'ın da okuyabilmesi için yazılır. Cihaz kimliği ayrıca `cihaz.json` dosyasında durur: 1.0.0'a dönülüp yeniden güncellenirse eldeki toplam geçici sayılır ve ortak defterin üstüne eklenmez.
 
+## Derece ve gelişim
+`ChessPlay/Progress.swift` defterden ekrana hazır bir `PlayerProgress` çıkarır; Mac ve web aynı rakamları, dönemleri ve metinleri çizer.
+- **Puan eğrisi** bugünkü puandan maçların puan değişimiyle geriye kurulur, böylece hep şimdiki puanda biter. Tek tek bilinmeyen eski maçlar `ratingHistory`den tarihsiz noktalar olarak eklenir.
+- **İsabet** koçun yorumladığı maçlarda, son yorum bitince bir kez yazılır; oyuncu beklemeden kalkarsa o ana kadarki değer kalır.
+- **Dereceler** (`Rank.swift`) 300 puanlık basamaklardır, her birinde bir müdavim oturur.
+- **Çizim** Mac'te `GrowthCard.swift`, web'de `stats.js`. Web'in verisi büyük olabildiğinden görüntüde (`ct_snapshot`) değil, ekran açıkken `progress` komutuyla istenir; `stats.version` değişmedikçe yeniden sorulmaz.
+
 ## Senkron
 Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başına tek şifreli yük ve artan bir `rev` tutar, `base` tutmayan yazmayı geri çevirir. Bütün karar istemcidedir.
 
@@ -57,7 +64,8 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 - **Ayrışma.** Ortak noktadan sonra bir tarafta yalnız bilgisayar cevabı varsa (`r…`) o taraf sessizce bırakılır; hiç oynanmamış ya da bitmiş farklı oyun, sürene yer verir. Gerisi `SyncConflict`tir ve kullanıcı seçer. Seçilene dek ortak maça yazılmaz, defter yine paylaşılır. Seçim iki izi de kapsar, diğer Mac'ler ileri sarar.
 - **Cevabı kim hesaplar.** Son değişikliği yapan cihaz (`writer`). Diğerleri düşünme gösterir; 12 saniyede cevap gelmezse devralır.
 - **Defter.** Her cihaz yalnız kendi bölümünü yazar; yüksek `version` ötekini kapsar, bu yüzden eski maçları toplamlara katlamak güvenlidir. Aynı maç iki yerde bittiyse bir kez sayılır. Kurulu konumdan başlayan maç yazılmaz, birden çok yardım alınan maç puan kazandırmaz, açıkça kaybedilen maçı bırakmak yenilgidir. Senkron öncesi puanlar toplanmaz, maç sayısıyla tartılır; sonraki maçların puan değişimi toplanır. Kayıt başka Mac'e kopyalanmış ya da yedekten dönmüşse cihaz yeni kimlik alır.
-- **Boyut.** Yük 60 KB'yi aşarsa önce en eski koç yorumlarının ayrıntılı metni, sonra kısa metni düşer.
+- **Geçmiş.** `SyncLedger.history` maç maç geçmişi tutar (`GameHistory.swift`): tarih, rakip, sonuç, puan değişimi, renk, hamle, bitiş, isabet. Yalnız gösterilir; puan ve toplamlar `DeviceLog`dan gelir. Bu yüzden bölümü tanımayan 1.3.2 onu düşürse de defter bozulmaz, yeni sürüm birleştirirken geri koyar. Katlanan ya da başka cihazın bölümüyle değişecek maçlar önce geçmişe geçer (`archive`); geri alınan bitiş "boş" kayıtla işaretlenir ki eski hali geri gelmesin. Cihazda en çok 1000 maç durur.
+- **Boyut.** Yük en yeni 200 geçmiş maçı taşır. 60 KB'yi aşarsa önce geçmişin eskileri (en az 40 kalır), sonra en eski koç yorumlarının ayrıntılı metni, sonra kısa metni düşer. Kısaltma aynı bilgiden hep aynı sonucu vermelidir; yoksa cihazlar birbirinin yazdığını sonsuza dek düzeltir.
 - **Şifre.** 160 bitlik anahtardan HKDF-SHA256 ile oda kimliği (`oda`) ve AES-256-GCM anahtarı (`yük`) türetilir; oda kimliği doğrulanan ek veridir. Açılamayan ya da daha yeni sürümden gelen yükün üstüne asla yazılmaz.
 - **Anahtarın yeri.** Anahtar Zinciri yerine 0600 izinli `sync-key` dosyası: uygulama geliştirici kimliğiyle imzalı olmadığından Anahtar Zinciri her güncellemede izin sorardı. Dosyanın varlığı senkronun açık olduğu anlamına gelir.
 

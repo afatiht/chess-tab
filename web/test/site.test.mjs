@@ -59,6 +59,30 @@ test("rakip cevap verir, koç yorumlar, oyun kaldığı yerden sürer", async ()
   assert.match(again.do("pgn").text, /\[Site "Web"\]/);
 });
 
+test("biten maç deftere, gelişime ve geçmişe girer", async () => {
+  const game = await open(), progress = (fields) => JSON.parse(game.do("progress", { other: 10, ...fields }).text);
+  const empty = progress();
+  assert.deepEqual([empty.rank, empty.known, empty.points.length, empty.spans], ["Kalfa", 0, 1, [0]]);
+  const version = game.state.stats.version;
+  game.do("newGame", { text: "white", number: 0 });
+  game.do("drop", { square: 12, other: 28 });
+  await game.until(() => game.state.game.count === 2);
+  game.do("drop", { square: 11, other: 19 });
+  await game.until(() => game.state.game.count === 4);
+  game.do("resign");
+  assert.notEqual(game.state.stats.version, version);
+  const { rows, points, rivalries, change, steps } = progress(), { rating } = game.state.stats;
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].outcome, rows[0].opponent, rows[0].rating], ["loss", catalog.people[0].id, rating]);
+  assert.match(rows[0].detail, /^Beyaz · 2 hamle · terk$/);
+  assert.deepEqual(points.map((point) => point.rating), [800, rating]);
+  assert.equal(change, rating - 800);
+  assert.equal(rivalries[0].losses, 1);
+  assert.equal(steps.length, 8);
+  game.do("save");
+  assert.equal(JSON.parse((await open(game.saved)).do("progress", { other: 10 }).text).rows[0].id, rows[0].id);
+});
+
 test("geçersiz komut ve hamle oyunu bozmaz", async () => {
   const game = await open();
   assert.equal(game.do("olmayan").ok, false);

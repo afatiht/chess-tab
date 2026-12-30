@@ -116,6 +116,12 @@ export class Game {
     return reply;
   }
 
+  /** Oyunu değiştirmeyen soru; görüntü yenilenmez. */
+  ask(name, args = {}) {
+    const { wasm, give, takeText } = this.engine;
+    return JSON.parse(takeText(wasm.ct_command(...give(JSON.stringify({ name, ...args })))));
+  }
+
   changed() {
     if (this.isWaiting) return;
     this.isWaiting = true;

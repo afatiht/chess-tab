@@ -64,7 +64,6 @@ import SwiftUI
         settings.coachDetailOn = false
         try shoot("yeni-oyun", white, .newGame)
         try shoot("ayarlar", white, .settings)
-        try shoot("istatistik", white, .stats)
         settings.pieceSetID = "selcuklu"
         try shoot("taslar-selcuklu", white)
         settings.pieceSetID = "klasik"
@@ -81,9 +80,10 @@ import SwiftUI
         let one = try makeStore("senkron-1"), two = try makeStore("senkron-2")
         play(one, as: .white, moves: ["d2d4", "g1f3", "c2c4", "b1c3"], count: 3)
         play(two, as: .white, moves: ["e2e4", "g1f3", "f1c4", "d2d3"], count: 2)
-        let theme = BoardTheme.with(id: settings.themeID)
-        func shootCard(_ name: String, _ sync: SyncClient) throws {
-            let card = SyncSettingsCard(sync: sync)
+        /// Ekranın bir parçasını, kaydırma alanına sığmasa da bütünüyle çizer.
+        func shootPart(_ name: String, _ part: some View) throws {
+            let theme = BoardTheme.with(id: settings.themeID)
+            let card = part
                 .frame(width: PanelMetrics.contentWidth(settings))
                 .padding(PanelMetrics.padding)
                 .background(theme.background)
@@ -95,9 +95,9 @@ import SwiftUI
         }
         // Hiçbiri ağa bağlanmaz: `start` çağrılmaz, durum elle verilir.
         let sync = SyncClient(store: one, directory: scratch.appendingPathComponent("senkron-1"))
-        try shootCard("senkron-kapali", sync)
+        try shootPart("senkron-kapali", SyncSettingsCard(sync: sync))
         sync.showcase(key: SyncKey(), deviceCount: 2, room: nil)
-        try shootCard("senkron-acik", sync)
+        try shootPart("senkron-acik", SyncSettingsCard(sync: sync))
         state.sync = sync
         try shoot("senkron-oyun", one)
         sync.showcase(key: SyncKey(), deviceCount: 2, room: two.syncPayload)
@@ -106,7 +106,28 @@ import SwiftUI
 
         try renderDuels(to: directory, scratch: scratch, settings: settings, state: state, store: white)
 
+        settings.preferredBoardSize = 400
+        let regular = try makeStore("gecmis")
+        try shootPart("istatistik-bos", StatsCards(store: regular, isShared: false) {})
+        regular.showcaseHistory()
+        try shoot("istatistik", regular, .stats)
+        for theme in BoardTheme.all {
+            settings.themeID = theme.id
+            try shootPart("istatistik-\(theme.id)", StatsCards(store: regular, isShared: false) {})
+        }
+        settings.themeID = "ceviz"
+        try shootPart("istatistik-acik", VStack(spacing: Gap.m) {
+            RankCard(progress: regular.progress, showsAll: true)
+            GrowthCard(progress: regular.progress, span: 0, pick: 30)
+        })
+        play(regular, as: .white, moves: ["e2e4", "g1f3", "f1c4", "d2d3"], count: 4)
+        regular.resign()
+        try shoot("sonuc", regular)
+
         settings.preferredBoardSize = 320
+        try shootPart("istatistik-320", StatsCards(store: regular, isShared: false) {})
+        try shoot("yeni-oyun-320", regular, .newGame)
+        try shoot("sonuc-320", regular)
         let black = try makeStore("siyah")
         play(black, as: .black, moves: ["e7e5", "b8c6", "g8f6", "f8e7", "e8g8", "d7d6", "c8e6", "h7h6"], count: 4)
         try shoot("siyah-320", black)

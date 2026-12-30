@@ -36,10 +36,12 @@ struct Snapshot: Encodable {
         var newsTable, newsText: String?
     }
     struct Stats: Encodable {
-        var rating, best, games, wins, draws, losses, streak, bestStreak, solved, puzzleStreak: Int
-        var history: [Int]
+        var rating, games, wins, draws, losses, streak, bestStreak, solved, puzzleStreak: Int
         var beaten: [String: Int]
         var matched: String?
+        var rank: String
+        /// Defter değişince artar; `progress` komutunun cevabı o zaman eskir.
+        var version: Int
     }
     struct Daily: Encodable {
         var goal: String
@@ -127,6 +129,86 @@ struct DuelView: Encodable {
     var color, score: String?
     var mine, rival, draws, played, number: Int
     var store: StoreView
+}
+
+/// Defter ekranının grafikleri ve geçmiş oyunları. Yalnız o ekran açıkken `progress` komutuyla istenir.
+struct ProgressView: Encodable {
+    struct Step: Encodable {
+        var name: String
+        var floor: Int
+        var regular: String?
+    }
+    struct Point: Encodable {
+        var rating: Int
+        var caption: String
+        var change: Int?
+        var accuracy: Int?
+        var trend: Double?
+    }
+    struct Line: Encodable {
+        var name: String
+        var floor: Int
+        var isTrailing: Bool
+    }
+    struct Row: Encodable {
+        var id, opponent, outcome, letter, title, when, detail: String
+        var change, accuracy: Int?
+        var rating: Int
+    }
+    struct Rivalry: Encodable {
+        var opponent: String
+        var wins, draws, losses: Int
+    }
+
+    var rank, rankNote: String
+    var settlingNote, rivalryNote: String?
+    var best: Int
+    var ratio: Double
+    var next: Step?
+    var floor: Int
+    var steps: [Step]
+
+    /// Bakılabilecek dönemler ve gösterilen; 0: bütün maçlar
+    var spans: [Int]
+    var span: Int
+    var points: [Point]
+    var first, last: Int
+    var low, high: Int
+    var ticks: [Int]
+    var lines: [Line]
+    var accuracyLow: Int
+    var accuracyTicks: [Int]
+    var change: Int
+    var score, accuracy, moves: Int?
+
+    var rows: [Row]
+    var known: Int
+    var rivalries: [Rivalry]
+}
+
+@MainActor func makeProgressView(_ store: GameStore, span: Int?, rows: Int) -> ProgressView {
+    let progress = store.progress, rank = progress.rank
+    let span = span.map { $0 > 0 ? $0 : nil }.flatMap { progress.spans.contains($0) ? .some($0) : .none } ?? progress.usualSpan
+    let slice = progress.slice(span)
+    func step(_ rank: Rank) -> ProgressView.Step { .init(name: rank.name, floor: rank.floor, regular: rank.regular?.id) }
+    let accuracies = Dictionary(uniqueKeysWithValues: slice.accuracies.map { ($0.id, $0) })
+    return ProgressView(
+        rank: rank.name, rankNote: progress.rankNote, settlingNote: progress.settlingNote, rivalryNote: progress.rivalryNote,
+        best: progress.best, ratio: rank.progress(at: progress.stats.rating), next: rank.next.map(step), floor: rank.floor, steps: Rank.all.map(step),
+        spans: progress.spans.map { $0 ?? 0 }, span: span ?? 0,
+        points: slice.points.map {
+            .init(rating: $0.rating, caption: $0.caption, change: $0.game?.change, accuracy: accuracies[$0.id]?.value, trend: accuracies[$0.id]?.trend)
+        },
+        first: slice.first, last: slice.last, low: slice.range.lowerBound, high: slice.range.upperBound, ticks: slice.ticks,
+        lines: slice.thresholds.map { .init(name: $0.rank.name, floor: $0.rank.floor, isTrailing: $0.isTrailing) },
+        accuracyLow: slice.accuracyRange.lowerBound, accuracyTicks: slice.accuracyTicks, change: slice.change,
+        score: slice.score, accuracy: slice.averageAccuracy, moves: slice.averageMoves,
+        rows: progress.games.suffix(rows).reversed().map {
+            .init(id: $0.id, opponent: $0.opponent.id, outcome: $0.outcome.rawValue, letter: $0.outcome.letter, title: $0.outcome.title,
+                  when: $0.when, detail: $0.detail, change: $0.change, accuracy: $0.accuracy, rating: $0.rating)
+        },
+        known: progress.games.count,
+        rivalries: progress.rivalries.map { .init(opponent: $0.id, wins: $0.wins, draws: $0.draws, losses: $0.losses) })
 }
 
 extension PieceColor { var code: String { self == .white ? "w" : "b" } }

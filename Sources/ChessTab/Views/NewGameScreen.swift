@@ -23,7 +23,9 @@ import SwiftUI
 
     var body: some View {
         VStack(spacing: Gap.m) {
-            ScreenHeader(title: "Müdavimler") { navigate(.game) }
+            ScreenHeader(title: "Müdavimler", back: { navigate(.game) }) {
+                RankButton(rating: store.stats.rating) { navigate(.stats) }
+            }
             // Listenin dışında: seçili rakibe kaydırınca gözden kaybolmasın.
             if let duels { DuelEntryCard(hub: duels) { navigate(.tables) } }
             opponentList
@@ -92,6 +94,49 @@ import SwiftUI
     private func start() {
         store.newGame(color: colorChoice, opponent: Opponent.with(id: opponentID))
         navigate(.game)
+    }
+}
+
+/// Oyuncunun derecesi ve puanı; deftere açılır.
+@MainActor private struct RankButton: View {
+    let rating: Int
+    let open: () -> Void
+    @Environment(\.boardTheme) private var theme
+    @State private var hovering = false
+
+    var body: some View {
+        let rank = Rank.of(rating).name
+        // Dar pencerede kısalır.
+        ViewThatFits(in: .horizontal) {
+            button("\(rank) · \(rating) puan")
+            button("\(rank) · \(rating)")
+            button("\(rating) puan")
+        }
+    }
+
+    private func button(_ text: String) -> some View {
+        Button(action: open) {
+            HStack(spacing: Gap.xs + 2) {
+                RankAvatar(size: 22)
+                Text(verbatim: text)
+                    .font(.system(size: 12.5, weight: .semibold, design: .serif))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.text)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.secondaryText)
+            }
+            .fixedSize()
+            .padding(.leading, 5)
+            .padding(.trailing, Gap.s + 2)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(theme.surface))
+            .overlay(Capsule().strokeBorder(theme.text.opacity(hovering ? 0.28 : 0.10), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Gelişimin, geçmiş oyunların ve derecen")
     }
 }
 

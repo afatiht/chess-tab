@@ -57,11 +57,11 @@ import FoundationEssentials
                              online: s.isRivalOnline, myTurn: s.isMyTurn, news: s.hasNews)
             }, turns: hub.tables.filter(\.session.isMyTurn).count, searching: hub.isSearching, searchProblem: hub.searchProblem,
                        saveProblem: hub.saveProblem, matched: hub.matched, newsTable: headline?.id, newsText: headline?.text),
-            stats: .init(rating: stats.rating, best: max(stats.rating, stats.ratingHistory.max() ?? 0), games: stats.games, wins: stats.wins,
-                         draws: stats.draws, losses: stats.losses, streak: stats.streak, bestStreak: stats.bestStreak,
-                         solved: Set(stats.solvedPuzzles).count, puzzleStreak: store.puzzleStreak,
-                         history: Array(stats.ratingHistory.suffix(60)), beaten: stats.winsByOpponent,
-                         matched: Opponent.all.min { abs($0.rating - stats.rating) < abs($1.rating - stats.rating) }?.id),
+            stats: .init(rating: stats.rating, games: stats.games, wins: stats.wins, draws: stats.draws, losses: stats.losses,
+                         streak: stats.streak, bestStreak: stats.bestStreak, solved: Set(stats.solvedPuzzles).count, puzzleStreak: store.puzzleStreak,
+                         beaten: stats.winsByOpponent,
+                         matched: Opponent.all.min { abs($0.rating - stats.rating) < abs($1.rating - stats.rating) }?.id,
+                         rank: Rank.of(stats.rating).name, version: store.progressVersion),
             daily: .init(goal: daily.goal, solved: store.isDailySolved, open: store.mode == .puzzle(daily)),
             notice: store.storageNotice, abandonment: store.abandonment.map { "\($0)" },
             untouched: store.mode == .match && store.game.moves.isEmpty && store.game.startFEN == Position.startFEN && store.result == nil)
@@ -130,6 +130,10 @@ import FoundationEssentials
         case "retryPuzzle": store.retryPuzzle()
         case "exitPuzzle": if store.mode != .match { store.exitPuzzle() }
         case "resetStats": store.resetStats()
+        // `number`: son kaç maç (0: hepsi, yoksa olağan dönem), `other`: geçmişten kaç satır
+        case "progress":
+            let view = makeProgressView(store, span: command.number, rows: max(0, command.other ?? 0))
+            return Reply(text: (try? JSONEncoder().encode(view)).map { String(decoding: $0, as: UTF8.self) })
         case "dismissNotice": store.dismissStorageNotice()
         case "pgn": return Reply(text: duel.map { $0.pgn(myNick: hub.nick) } ?? store.pgn)
         case "fen": return Reply(text: board.fen)
