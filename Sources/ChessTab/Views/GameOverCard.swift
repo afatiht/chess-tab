@@ -7,6 +7,7 @@ import SwiftUI
     let store: GameStore
     let result: GameResult
     let newGame: () -> Void
+    let openStats: () -> Void
     let dismiss: () -> Void
     @Environment(\.boardTheme) private var theme
 
@@ -55,6 +56,9 @@ import SwiftUI
                 HStack(spacing: Gap.s) {
                     Button("Yeni oyun", action: newGame)
                         .buttonStyle(CompactButtonStyle())
+                    Button("Gelişimin", action: openStats)
+                        .buttonStyle(CompactButtonStyle())
+                        .help("Dereceni, gelişim grafiğini ve geçmiş oyunlarını aç")
                     CopyButton(title: "PGN") { store.pgn }
                         .help("Oyunun kaydını panoya kopyala")
                 }

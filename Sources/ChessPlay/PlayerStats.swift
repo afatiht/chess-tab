@@ -40,11 +40,13 @@ public struct PlayerStats: Codable, Sendable, Hashable {
 
 extension PlayerStats {
     static let minimumRating = 100
+    /// Puanın hızlı oturduğu ilk maçlar
+    static let quickGames = 20
 
     /// Biten maçı işler, puan değişimini döndürür. `score`: 1 galibiyet, 0.5 beraberlik, 0 yenilgi.
     mutating func record(score: Double, against opponent: Opponent, rated: Bool) -> Int? {
         // İlk maçlarda puan hızlı oturur, sonra yavaşlar.
-        let k = games < 20 ? 40.0 : 20.0
+        let k = games < Self.quickGames ? 40.0 : 20.0
         if score == 1 {
             wins += 1; streak += 1; bestStreak = max(bestStreak, streak)
             winsByOpponent[opponent.id, default: 0] += 1

@@ -95,6 +95,9 @@ private final class CancelToken: @unchecked Sendable {
     public private(set) var storageNotice: String?
     /// Günün bulmacasının çözüldüğü gün aralıkları
     private var solvedDays: [[Int]] = []
+    /// `progress`in dayandığı defter her değişince artar.
+    public private(set) var progressVersion = 0
+    @ObservationIgnored private var progressCache: (version: Int, value: PlayerProgress)?
 
     // MARK: Türetilenler
     public var ply: Int { viewedPly ?? game.moves.count }
@@ -106,14 +109,30 @@ private final class CancelToken: @unchecked Sendable {
     public var isPlayerTurn: Bool { game.position.sideToMove == playerColor && result == nil }
     public var canUndo: Bool { isDuel ? false : isPuzzle ? !game.moves.isEmpty : undoCount > 0 }
     /// Oyuncunun isabeti; yeterli veri yoksa nil
-    public var accuracy: Double? {
+    public var accuracy: Double? { Self.accuracy(in: game, reviews: reviews, color: playerColor) }
+
+    private static func accuracy(in game: Game, reviews: [Int: MoveReview], color: PieceColor) -> Double? {
         // Tek yasal hamle ustalık göstermez.
         let judged = reviews.filter { game.moves.indices.contains($0.key) && game.positions[$0.key].legalMoves().count > 1 }
         guard judged.count >= 3 else { return nil }
-        let sign = playerColor == .white ? 1 : -1
+        let sign = color == .white ? 1 : -1
         return Coach.accuracy(of: judged.sorted { $0.key < $1.key }.map { _, review in
             (review.loss, Coach.winProbability(review.evaluation * sign) + review.loss / 100)
         })
+    }
+
+    /// Derece, puan ve isabet seyri, geçmiş oyunlar. Yalnız gösterilirken hesaplanır.
+    public var progress: PlayerProgress {
+        if let progressCache, progressCache.version == progressVersion { return progressCache.value }
+        let value = PlayerProgress(stats: stats, games: ledger.playedGames, now: now())
+        progressCache = (progressVersion, value)
+        return value
+    }
+    /// Son biten maç oyuncuyu yeni bir dereceye çıkardıysa o derece
+    public var promotion: Rank? {
+        guard result != nil, let ratingChange, ratingChange > 0 else { return nil }
+        let rank = Rank.of(stats.rating)
+        return rank.floor > stats.rating - ratingChange ? rank : nil
     }
     /// Gösterilen konuma götüren son oyuncu hamlesinin dizini (rakibin cevabı ekrandayken bir önceki hamle)
     public var displayedReviewIndex: Int? {
@@ -141,6 +160,7 @@ private final class CancelToken: @unchecked Sendable {
         if helpCount > Self.freeHelps, ratingChange == 0, result.winner != playerColor.opposite {
             return "Birden çok yardım aldığın için puan kazandırmadı."
         }
+        if let promotion { return "Derecen yükseldi: \(promotion.name)." }
         return result.winner == playerColor && helpCount == 0 ? "Hiç yardım almadan kazandın." : nil
     }
 
@@ -304,6 +324,7 @@ private final class CancelToken: @unchecked Sendable {
             var lost = parkedMatch ?? currentMatch
             lost.game.resign(lost.playerColor)
             _ = recordResult(of: lost)
+            noteAccuracy(of: lost)
         }
         stopEverything()
         silence()
@@ -391,6 +412,20 @@ private final class CancelToken: @unchecked Sendable {
         } else {
             isHinting = true
             runAnalysis()
+        }
+    }
+
+    /// Ekran görüntüleri için deftere örnek maçlar yazar (`Snapshot`). Oyunda çağrılmaz.
+    public func showcaseHistory() {
+        for i in 0..<72 {
+            let near = Opponent.all.sorted { abs($0.rating - stats.rating) < abs($1.rating - stats.rating) }
+            let score = [1, 0, 1, 1, 0.5, 1, 0, 1, 1][i % 9], id = "ornek-\(i)"
+            _ = ledger.record(id: id, score: score, against: near[i * 5 % 3], device: deviceID, now: now().addingTimeInterval(Double(i - 72) * 40_000))
+            ledger.history[id]?.color = i % 2 == 0 ? .white : .black
+            ledger.history[id]?.moves = 18 + i * 7 % 31
+            ledger.history[id]?.ending = score == 0.5 ? .repetition : i % 4 == 0 ? .resignation : .checkmate
+            ledger.history[id]?.accuracy = i % 8 == 3 ? nil : 58 + i / 4 + i * 11 % 17
+            refreshStats()
         }
     }
 
@@ -670,6 +705,7 @@ private final class CancelToken: @unchecked Sendable {
         guard let result else { return }
         let score = result.winner.map { $0 == playerColor ? 1.0 : 0.0 } ?? 0.5
         if !isDuel, !ledger.contains(gameID) { ratingChange = recordResult(of: currentMatch) }
+        noteAccuracy()
         if game.declared == nil {
             evaluation = result.winner.map { $0 == .white ? ChessEngine.mateScore : -ChessEngine.mateScore } ?? 0
             evaluatedPly = game.moves.count
@@ -688,9 +724,21 @@ private final class CancelToken: @unchecked Sendable {
         guard match.game.declared == nil || playerMoves(in: match) >= 2 else { return nil }
         let score = result.winner.map { $0 == match.playerColor ? 1.0 : 0.0 } ?? 0.5
         let change = ledger.record(id: match.id, score: score, against: Opponent.with(id: match.opponentID),
-                                   isAssisted: match.helpCount > Self.freeHelps, device: deviceID, now: now())
+                                   isAssisted: match.helpCount > Self.freeHelps, match: match, device: deviceID, now: now())
         refreshStats()
         return change
+    }
+
+    /// Biten maçın isabetini geçmişe yazar. Koç son hamleleri bitişten sonra da yorumlar; `isLeaving`: beklenmez, masadan kalkılıyor.
+    private func noteAccuracy(isLeaving: Bool = false) {
+        guard !isPuzzle, !isDuel, result != nil, isLeaving || pendingReviews.isEmpty else { return }
+        noteAccuracy(of: currentMatch)
+    }
+
+    private func noteAccuracy(of match: Match) {
+        guard let accuracy = Self.accuracy(in: match.game, reviews: match.reviews, color: match.playerColor),
+              ledger.note(accuracy: Int(accuracy.rounded()), of: match.id) else { return }
+        progressVersion += 1
     }
 
     private func isStandard(_ game: Game) -> Bool { game.startFEN == Position.startFEN }
@@ -783,6 +831,7 @@ private final class CancelToken: @unchecked Sendable {
             pendingReviews.remove(index)
             guard let review else { break }
             reviews[index] = review
+            noteAccuracy()
             if index == game.moves.count - 1, result == nil { updateEvaluation(review.evaluation) }
             save()
             guard result == nil else { break }
@@ -817,6 +866,7 @@ private final class CancelToken: @unchecked Sendable {
 
     private func startPuzzle(_ puzzle: Puzzle, moves: [String], day: Int?) {
         guard let puzzleGame = Game(startFEN: puzzle.fen, uciMoves: moves) else { return }
+        noteAccuracy(isLeaving: true)
         stopEverything()
         silence()
         if !isPuzzle { parkedMatch = currentMatch }
@@ -944,6 +994,7 @@ private final class CancelToken: @unchecked Sendable {
     }
 
     private func refreshStats() {
+        progressVersion += 1
         let fresh = ledger.stats(today: today)
         if fresh != stats { stats = fresh }
         if solvedDays != ledger.days { solvedDays = ledger.days }
@@ -1133,6 +1184,7 @@ private final class CancelToken: @unchecked Sendable {
 
     /// Maçı tahtaya koyar; bulmaca modundaysa çıkar.
     private func adopt(_ match: Match, opponent: Opponent) {
+        if isReady, match.id != gameID { noteAccuracy(isLeaving: true) }
         mode = .match
         puzzleStatus = .solving
         viewedPly = nil

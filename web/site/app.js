@@ -5,6 +5,7 @@ import { catalog, version } from "./catalog.js";
 import { celebrate, TeaGlass } from "./effects.js";
 import { Game } from "./game.js";
 import { Avatar, BigButton, Button, Card, Field, Figure, Icon, IconButton, NickAvatar, Note, RivalAvatar, Row, signed, Title, Toggle } from "./parts.js";
+import { GrowthCard, HistoryCard, RankAvatar, RankCard, RecordCard, RivalsCard } from "./stats.js";
 import { h, render } from "./view.js";
 
 let game, state, art, sounds;
@@ -22,6 +23,8 @@ const ui = {
   join: { isEntering: false, text: "", message: null },
   position: { isEntering: false, text: "", message: null, isConfirming: false },
   isResetting: false, canInstall: null,
+  /** Defter: bakılan dönem (0: hepsi, boş: olağan), gösterilen geçmiş satırı, grafikte seçili maç */
+  book: { span: null, rows: 8, pick: null, showsRanks: false },
 };
 const set = (change) => { Object.assign(ui, change); draw(); };
 
@@ -46,7 +49,7 @@ function go(screen, duel = null) {
 function show(screen, duel = null) {
   Object.assign(ui, {
     screen, duel, sheet: null, isEnding: false, isLeaving: false, isWelcoming: false, isResetting: false,
-    join: { isEntering: false, text: "", message: null }, nick: { draft: null, isTooShort: false },
+    book: { ...ui.book, rows: 8, pick: null, showsRanks: false }, join: { isEntering: false, text: "", message: null }, nick: { draft: null, isTooShort: false },
   });
   game.table = screen === "duel" ? duel : null;
   watch();
@@ -277,7 +280,7 @@ function ResultCard({ store }) {
       store.accuracy != null && Figure({ value: `%${store.accuracy}`, caption: "isabet" }),
       Figure({ value: state.stats.rating, caption: store.ending.change != null ? `puan (${signed(store.ending.change)})` : "puanın" })),
     BigButton({ label: `Rövanş: bu kez ${store.player === "w" ? "siyahla" : "beyazla"}`, onclick: () => act("rematch") }),
-    Row({}, Button({ label: "Yeni oyun", onclick: () => go("newGame") }), CopyButton({ label: "PGN", id: "card-pgn", text: () => act("pgn").text })));
+    Row({}, Button({ label: "Yeni oyun", onclick: () => go("newGame") }), Button({ label: "Gelişimin", onclick: () => go("stats") }), CopyButton({ label: "PGN", id: "card-pgn", text: () => act("pgn").text })));
 }
 
 // MARK: Gerçek rakip masası
@@ -354,6 +357,8 @@ function NewGameScreen() {
     BigButton({ label: "Masaya otur", onclick: start }));
   return Page({ title: "Müdavimler", footer },
     Notice(), Conflict(), InstallHint({ place: "newGame" }),
+    h("button", { class: "entry plain", key: "book", onclick: () => go("stats") }, RankAvatar({ size: 38 }),
+      h("span", null, h("b", null, `${stats.rank} · ${stats.rating} puan`), h("small", null, "Gelişimin, geçmiş oyunların ve derecen")), Icon({ name: "open" })),
     EntryCard({ colors: ["2F7F86", "14464F"], symbol: "people", title: "Gerçek rakiple oyna", onclick: () => go("tables"),
       detail: hub.turns > 0 ? (hub.turns === 1 ? "Bir masada sıra sende" : `${hub.turns} masada sıra sende`) : hub.tables.length ? `${hub.tables.length} masan var` : "Arkadaşını davet et ya da rakip bul" }),
     EntryCard({ colors: ["D9A441", "8C4A1F"], symbol: daily.solved ? "check" : "puzzle", title: "Günün bulmacası", detail: daily.solved ? "Bugünkünü çözdün, yarın yenisi gelecek." : daily.goal,
@@ -368,35 +373,24 @@ function NewGameScreen() {
     })));
 }
 
+let bookCache = { key: null, view: null };
 function StatsScreen() {
-  const { stats } = state, isShared = Boolean(state.sync.key);
-  const share = (count, name) => count > 0 && h("i", { class: name, style: `flex:${count}` });
-  return Page({ title: "Defter" },
-    Card({}, h("div", { class: "rating" }, h("b", null, String(stats.rating)), "puan", h("span", null, `En yüksek ${stats.best}`)),
-      stats.history.length > 1 ? RatingChart({ history: stats.history }) : Note({}, "İlk oyununu bitirince puanının seyri burada görünecek.")),
-    Card({}, h("div", { class: "figures" }, Figure({ value: stats.games, caption: "oyun" }), Figure({ value: stats.wins, caption: "galibiyet" }), Figure({ value: stats.draws, caption: "beraberlik" }), Figure({ value: stats.losses, caption: "mağlubiyet" })),
-      stats.games > 0 && h("div", { class: "shares" }, share(stats.wins, "won"), share(stats.draws, "drawn"), share(stats.losses, "lost"))),
-    Card({}, h("div", { class: "figures" }, Figure({ value: stats.streak, caption: "galibiyet serisi" }), Figure({ value: stats.bestStreak, caption: "en iyi seri" }), Figure({ value: stats.solved, caption: "bulmaca" }), Figure({ value: stats.puzzleStreak, caption: "bulmaca serisi" }))),
-    Card({ title: "Yendiğin müdavimler" }, catalog.people.map((person) => {
-      const count = stats.beaten[person.id] ?? 0;
-      return h("div", { class: `beaten${count ? "" : " never"}`, key: person.id }, Avatar({ colors: person.colors, symbol: person.symbol, size: 26 }), h("b", null, person.name), h("span", null, count ? `${count} kez` : "Henüz değil"));
-    })),
-    ui.isResetting
-      ? h("div", { class: "confirm" }, Note({}, isShared ? "Puanın, sonuçların ve serilerin bütün cihazlarında silinecek. Bu geri alınamaz." : "Puanın, sonuçların ve serilerin silinecek. Bu geri alınamaz."),
-        Row({}, Button({ label: "Vazgeç", onclick: () => set({ isResetting: false }) }), Button({ label: "Defteri sil", danger: true, onclick: () => { ui.isResetting = false; act("resetStats"); } })))
-      : Button({ label: "Defteri sıfırla…", onclick: () => set({ isResetting: true }) }));
-}
-
-function RatingChart({ history: points }) {
-  const low = Math.min(...points) - 20, high = Math.max(...points) + 20;
-  const x = (i) => (100 * i) / (points.length - 1), y = (v) => 100 - (100 * (v - low)) / (high - low);
-  const path = points.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(2)} ${y(v).toFixed(2)}`).join("");
-  const step = [10, 20, 50, 100, 200, 500].find((s) => (high - low) / s <= 4) ?? 1000;
-  const marks = [];
-  for (let v = Math.ceil(low / step) * step; v < high; v += step) marks.push(v);
-  return h("div", { class: "chart", role: "img", "aria-label": `Puanının seyri: ${points[0]} puandan ${points.at(-1)} puana` },
-    marks.map((v) => h("small", { key: v, style: `top:${y(v)}%` }, String(v))),
-    h("div", { html: `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="area" d="${path}L100 100L0 100Z"/><path class="curve" d="${path}"/></svg>` }));
+  const { stats } = state, { book } = ui, isShared = Boolean(state.sync.key), { people } = catalog;
+  const key = `${stats.version}|${book.span}|${book.rows}`;
+  if (bookCache.key !== key) bookCache = { key, view: JSON.parse(game.ask("progress", { other: book.rows, ...(book.span != null && { number: book.span }) }).text) };
+  const { view } = bookCache, turn = (change) => set({ book: { ...ui.book, ...change } });
+  const choose = (pick) => { if (pick !== ui.book.pick) turn({ pick }); };
+  return Page({ title: "Defter" }, h("div", { class: "halves" },
+    h("div", { class: "stack", key: "growth" },
+      RankCard({ view, rating: stats.rating, people, isOpen: book.showsRanks, toggle: () => turn({ showsRanks: !book.showsRanks }) }),
+      GrowthCard({ view, pick: book.pick, choose, chooseSpan: (span) => turn({ span, pick: null }) })),
+    h("div", { class: "stack", key: "games" },
+      HistoryCard({ view, people, isShared, more: () => turn({ rows: book.rows + 25 }), openSettings: () => go("settings") }),
+      RecordCard({ stats }), RivalsCard({ view, people }),
+      ui.isResetting
+        ? h("div", { class: "confirm", key: "reset" }, Note({}, isShared ? "Puanın, geçmişin ve serilerin bütün cihazlarında silinecek. Bu geri alınamaz." : "Puanın, geçmişin ve serilerin silinecek. Bu geri alınamaz."),
+          Row({}, Button({ label: "Vazgeç", onclick: () => set({ isResetting: false }) }), Button({ label: "Defteri sil", danger: true, onclick: () => { ui.isResetting = false; ui.book = { ...ui.book, pick: null }; act("resetStats"); } })))
+        : Button({ label: "Defteri sıfırla…", key: "reset-ask", onclick: () => set({ isResetting: true }) }))));
 }
 
 function SettingsScreen() {
@@ -534,7 +528,7 @@ function Sheet() {
   const close = () => closeSheet();
   const item = (label, icon, onclick, disabled) => h("button", { key: label, onclick: () => { onclick(); closeSheet(); }, disabled }, Icon({ name: icon }), label);
   let items;
-  if (ui.sheet === "menu") items = [item("Yeni oyun", "plus", () => go("newGame")), item("Gerçek rakip", "people", () => go("tables")), item("Günün bulmacası", "puzzle", () => act("dailyPuzzle")), item("Defter", "book", () => go("stats")),
+  if (ui.sheet === "menu") items = [item("Yeni oyun", "plus", () => go("newGame")), item("Gerçek rakip", "people", () => go("tables")), item("Günün bulmacası", "puzzle", () => act("dailyPuzzle")), item("Defter ve istatistikler", "book", () => go("stats")),
     h("hr", { key: "a" }), item("PGN kopyala", "copy", () => { copy(act("pgn").text, "menu"); toast("Oyunun kaydı kopyalandı."); }, !state.game.isMatch || state.game.count === 0), item("Konumu kopyala (FEN)", "copy", () => { copy(act("fen").text, "menu"); toast("Konum kopyalandı."); }),
     h("hr", { key: "b" }), item("Ayarlar", "gear", () => go("settings"))];
   else if (ui.sheet === "duel") items = [item("Tahtayı çevir", "flip", () => act("flip")), item("PGN kopyala", "copy", () => { copy(act("pgn").text, "menu"); toast("Oyunun kaydı kopyalandı."); }, state.duel?.store.count === 0),
