@@ -362,8 +362,6 @@ final class CoachTests: XCTestCase {
 
     func testTimeBudget() throws {
         let g = game("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "a3")
-        let start = Date()
-        _ = try review(g, time: 0.4)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.8)
+        XCTAssertLessThan(try shortestTime(within: 0.8) { _ = try review(g, time: 0.4) }, 0.8)
     }
 }

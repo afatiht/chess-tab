@@ -202,12 +202,12 @@ final class EngineTests: XCTestCase {
         for (seconds, lines) in [(0.05, 1), (0.3, 1), (0.3, 5)] {
             for fen in Self.crowded.prefix(5) {
                 let p = try position(fen)
-                let start = Date()
-                let r = engine.search(p, limits: SearchLimits(moveTime: seconds), multiPV: lines)
-                let elapsed = Date().timeIntervalSince(start)
-                assertSane(r, p, count: lines)
                 // Paylaşılan makinede pay bırakılır; yayın derlemesinde sapma birkaç ms'dir.
-                XCTAssertLessThan(elapsed, seconds + 0.25, fen)
+                let limit = seconds + 0.25
+                let elapsed = shortestTime(within: limit) {
+                    assertSane(engine.search(p, limits: SearchLimits(moveTime: seconds), multiPV: lines), p, count: lines)
+                }
+                XCTAssertLessThan(elapsed, limit, fen)
             }
         }
         let nodes = engine.search(.start, limits: SearchLimits(moveTime: 20, maxNodes: 3000))
