@@ -4,11 +4,12 @@ import SwiftUI
 
 /// Oyun diske yazılamıyorsa ya da kayıt dosyası okunamadıysa panelin üstünde görünür.
 @MainActor struct StorageBanner: View {
-    let store: GameStore
+    let notice: String?
+    let dismiss: () -> Void
     @Environment(\.boardTheme) private var theme
 
     var body: some View {
-        if let notice = store.storageNotice {
+        if let notice {
             HStack(spacing: Gap.s) {
                 Label {
                     Text(verbatim: notice)
@@ -20,7 +21,7 @@ import SwiftUI
                 }
                 .font(.system(size: 12))
                 Spacer(minLength: Gap.s)
-                IconButton(symbol: "xmark", label: "Uyarıyı kapat") { store.dismissStorageNotice() }
+                IconButton(symbol: "xmark", label: "Uyarıyı kapat") { dismiss() }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

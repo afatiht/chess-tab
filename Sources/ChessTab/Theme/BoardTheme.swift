@@ -12,6 +12,8 @@ struct BoardTheme: Identifiable {
     /// Vurgu rengiyle dolu alanların üstündeki yazı
     let onAccent: Color
     let lastMove, selection, target, check, hint: Color
+    /// Sudokuda oyuncunun rakamları ve yanlış rakam
+    let pen, wrongInk: Color
     let isDark: Bool
     let texture: SurfaceTexture
 
@@ -36,6 +38,8 @@ struct BoardTheme: Identifiable {
         target = Color(hex: p.target)
         check = Color(hex: p.check)
         hint = Color(hex: p.hint)
+        pen = Color(hex: p.pen)
+        wrongInk = Color(hex: BoardPalette.wrongInk)
         isDark = p.isDark
         texture = SurfaceTexture(material: p.material, light: RGB(hex: p.light), dark: RGB(hex: p.dark))
     }
