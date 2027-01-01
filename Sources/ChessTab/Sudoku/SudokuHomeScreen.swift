@@ -27,7 +27,7 @@ import SwiftUI
     var body: some View {
         VStack(spacing: Gap.m) {
             ScreenHeader(title: "Sudoku", back: back) {
-                if store.stats.solvedCount > 0 {
+                if let summary = store.summary {
                     Text(verbatim: summary)
                         .font(.system(size: 11.5))
                         .monospacedDigit()
@@ -40,7 +40,7 @@ import SwiftUI
                 VStack(spacing: Gap.s) {
                     SudokuDailyCard(store: store, isSelected: choice == .daily) { choice = .daily }
                     ForEach(SudokuLevel.allCases, id: \.self) { level in
-                        SudokuLevelCard(level: level, stats: store.stats, isSelected: choice == .level(level)) { choice = .level(level) }
+                        SudokuLevelCard(level: level, record: store.record(level), isSelected: choice == .level(level)) { choice = .level(level) }
                     }
                 }
                 .padding(1)
@@ -48,11 +48,6 @@ import SwiftUI
             .frame(maxHeight: .infinity)
             footer
         }
-    }
-
-    private var summary: String {
-        let flawless = store.stats.flawless
-        return flawless > 0 ? "\(store.stats.solvedCount) çözüm · \(flawless) kusursuz" : "\(store.stats.solvedCount) çözüm"
     }
 
     /// Masada bulmaca varsa ona, yoksa satranca dönülür.
@@ -107,7 +102,7 @@ import SwiftUI
                     Text(verbatim: "Günün sudokusu")
                         .font(.system(size: 14.5, weight: .semibold, design: .serif))
                         .foregroundStyle(theme.text)
-                    Text(verbatim: detail)
+                    Text(verbatim: store.dailyDetail)
                         .font(.system(size: 11.5))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -136,17 +131,11 @@ import SwiftUI
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
-
-    private var detail: String {
-        if store.isDailySolved { return "Bugünkünü çözdün, yarın yenisi gelecek." }
-        if store.isDailyOpen { return "Yarım duruyor · \(store.dailyLevel.name)" }
-        return "Bugün: \(store.dailyLevel.name) · herkese aynı bulmaca"
-    }
 }
 
 @MainActor private struct SudokuLevelCard: View {
     let level: SudokuLevel
-    let stats: SudokuStats
+    let record: String
     let isSelected: Bool
     let select: () -> Void
     @Environment(\.boardTheme) private var theme
@@ -198,11 +187,5 @@ import SwiftUI
             .background(Circle().fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
             .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
             .accessibilityHidden(true)
-    }
-
-    private var record: String {
-        let solved = stats.solved[level.rawValue]
-        guard solved > 0, let average = stats.average(level) else { return "Henüz çözmedin" }
-        return "\(solved) çözüm · en iyi \(SudokuStore.clock(stats.best[level.rawValue])) · ortalama \(SudokuStore.clock(average))"
     }
 }

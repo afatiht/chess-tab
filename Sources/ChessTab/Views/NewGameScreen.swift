@@ -201,7 +201,7 @@ import SwiftUI
                     Text(verbatim: "Sudoku")
                         .font(.system(size: 14, weight: .semibold, design: .serif))
                         .foregroundStyle(theme.text)
-                    Text(verbatim: detail)
+                    Text(verbatim: store.invitation)
                         .font(.system(size: 11.5))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -224,12 +224,6 @@ import SwiftUI
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
-
-    private var detail: String {
-        if store.hasProgress { return "Yarım kalan bulmacan duruyor" }
-        if !store.isDailySolved { return "Günün sudokusu seni bekliyor" }
-        return "Satranca ara ver, bir bulmaca çöz"
-    }
 }
 
 @MainActor private struct DailyPuzzleCard: View {

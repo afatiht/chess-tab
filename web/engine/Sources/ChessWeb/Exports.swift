@@ -2,6 +2,7 @@ import CHost
 import ChessCore
 import ChessPlay
 import FoundationEssentials
+import SudokuCore
 import WASILibc
 
 // Sayfanın çağırdığı işlevler. Yazı alan işlevler belleği `ct_alloc` ile ayrılmış sayar ve kendileri bırakır.
@@ -120,7 +121,16 @@ private let sounds: [GameEvent] = [.move, .capture, .check, .castle, .started, .
         var name: String
         var variants: Int
     }
+    struct Level: Encodable {
+        var name, detail: String
+        var colors: [String]
+    }
+    struct Sudoku: Encodable {
+        var colors: [String]
+        var levels: [Level]
+    }
     struct Catalog: Encodable {
+        var sudoku: Sudoku
         var themes: [Theme]
         var people: [Person]
         var sets: [Set]
@@ -129,11 +139,13 @@ private let sounds: [GameEvent] = [.move, .capture, .check, .castle, .started, .
         var remarks: [String]
     }
     return Wire.json(Catalog(
+        sudoku: Sudoku(colors: SudokuBadge.colors, levels: SudokuLevel.allCases.map { Level(name: $0.name, detail: $0.detail, colors: $0.colors) }),
         themes: BoardPalette.all.map { p in
             Theme(id: p.id, name: p.name, isDark: p.isDark, colors: [
                 "light": p.light, "dark": p.dark, "frame": p.frame, "frame-text": p.frameText, "background": p.background,
                 "surface": p.surface, "text": p.text, "secondary": p.secondaryText, "accent": p.accent, "on-accent": p.onAccent,
                 "last": p.lastMove, "selection": p.selection, "target": p.target, "check": p.check, "hint": p.hint,
+                "pen": p.pen, "wrong": BoardPalette.wrongInk,
             ], qualities: Dictionary(uniqueKeysWithValues: MoveQuality.allCases.map { ($0.rawValue, BoardPalette.qualityHex($0, isDark: p.isDark)) }))
         },
         people: Opponent.all.map {

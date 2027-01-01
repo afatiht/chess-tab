@@ -10,6 +10,18 @@ import Observation
 /// Panelde açık duran oyun
 public enum GameKind: String, Codable, Sendable, CaseIterable { case chess, sudoku }
 
+extension SudokuLevel {
+    /// Düzey rozetinin renkleri
+    public var colors: [String] {
+        [["6FA66B", "2F6A3A"], ["D9A441", "8C5A1F"], ["C96A4A", "7A2A1F"], ["7A6AB8", "2E2560"]][rawValue]
+    }
+}
+
+/// Sudokunun simge renkleri
+public enum SudokuBadge {
+    public static let colors = ["4E8F8A", "1F4F52"]
+}
+
 /// Çözülen sudokuların özeti. Dizilerde sıra `SudokuLevel` sırasıdır.
 public struct SudokuStats: Codable, Sendable, Equatable {
     public var solved = [0, 0, 0, 0]
@@ -210,6 +222,54 @@ final class SudokuFile: Sendable {
     public var dailyStreak: Int {
         guard let run = stats.days.last(where: { $0[0] <= today }), run[1] >= today - 1 else { return 0 }
         return run[1] - run[0] + 1
+    }
+
+    // MARK: Ekran metinleri (Mac ve web aynı sözleri gösterir)
+
+    /// Başlığın altındaki satır
+    public var detail: String { puzzle.map { "\($0.level.name) · \(status)" } ?? status }
+
+    /// Seçili kutuda silinecek bir rakam ya da not var mı
+    public var canErase: Bool {
+        guard let cell = selected, !isGiven(cell) else { return false }
+        return entries[cell] != 0 || notes[cell] != 0
+    }
+
+    /// Çözüm kartındaki not
+    public var solvedNote: String {
+        guard let level = puzzle?.level else { return "" }
+        var parts = [day == nil ? "\(level.name) bulmaca tamam." : "Günün sudokusu tamam."]
+        if day != nil, dailyStreak > 1 { parts.append("Serin \(dailyStreak) gün oldu.") }
+        if stats.solved[level.rawValue] > 1, stats.best[level.rawValue] == elapsed { parts.append("Bu düzeydeki en iyi süren!") }
+        if mistakes == 0, hintCount == 0 { parts.append("Hatasız ve ipuçsuz.") }
+        return parts.joined(separator: " ")
+    }
+
+    /// Seçim ekranında düzeyin özeti
+    public func record(_ level: SudokuLevel) -> String {
+        let solved = stats.solved[level.rawValue]
+        guard solved > 0, let average = stats.average(level) else { return "Henüz çözmedin" }
+        return "\(solved) çözüm · en iyi \(Self.clock(stats.best[level.rawValue])) · ortalama \(Self.clock(average))"
+    }
+
+    /// Günün sudokusu kartının alt satırı
+    public var dailyDetail: String {
+        if isDailySolved { return "Bugünkünü çözdün, yarın yenisi gelecek." }
+        if isDailyOpen { return "Yarım duruyor · \(dailyLevel.name)" }
+        return "Bugün: \(dailyLevel.name) · herkese aynı bulmaca"
+    }
+
+    /// "12 çözüm · 3 kusursuz"; henüz çözüm yoksa nil
+    public var summary: String? {
+        guard stats.solvedCount > 0 else { return nil }
+        return stats.flawless > 0 ? "\(stats.solvedCount) çözüm · \(stats.flawless) kusursuz" : "\(stats.solvedCount) çözüm"
+    }
+
+    /// Satranç tarafındaki giriş kartının alt satırı
+    public var invitation: String {
+        if hasProgress { return "Yarım kalan bulmacan duruyor" }
+        if !isDailySolved { return "Günün sudokusu seni bekliyor" }
+        return "Satranca ara ver, bir bulmaca çöz"
     }
 
     /// "4:05", bir saati geçince "1:04:05"

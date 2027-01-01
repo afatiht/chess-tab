@@ -130,7 +130,7 @@ struct SudokuLogic {
                 let spots = spots(of: digit, in: box)
                 guard spots.count >= 2 else { continue }
                 for line in [Grid.row(spots[0]), 9 + Grid.column(spots[0])] where spots.allSatisfy({ Grid.units(of: $0).contains(line) }) {
-                    let removals = removals(of: bit, in: line, except: spots)
+                    let removals = self.removals(of: bit, in: line, except: spots)
                     if !removals.isEmpty {
                         return SudokuStep(technique: .locked, digits: bit, pattern: spots, units: [box, line], removals: removals)
                     }
@@ -142,7 +142,7 @@ struct SudokuLogic {
                 guard spots.count >= 2 else { continue }
                 let box = 18 + Grid.box(spots[0])
                 guard spots.allSatisfy({ 18 + Grid.box($0) == box }) else { continue }
-                let removals = removals(of: bit, in: box, except: spots)
+                let removals = self.removals(of: bit, in: box, except: spots)
                 if !removals.isEmpty {
                     return SudokuStep(technique: .locked, digits: bit, pattern: spots, units: [line, box], removals: removals)
                 }
@@ -174,7 +174,7 @@ struct SudokuLogic {
     private func subset(_ cells: [Int], in unit: Int) -> SudokuStep? {
         let mask = cells.reduce(UInt16(0)) { $0 | candidates[$1] }
         guard mask.nonzeroBitCount == cells.count else { return nil }
-        let removals = removals(of: mask, in: unit, except: cells)
+        let removals = self.removals(of: mask, in: unit, except: cells)
         guard !removals.isEmpty else { return nil }
         return SudokuStep(technique: cells.count == 2 ? .nakedPair : .nakedTriple, digits: mask, pattern: cells, units: [unit], removals: removals)
     }
@@ -212,7 +212,7 @@ struct SudokuLogic {
                         guard spots[a].map(cross) == spots[b].map(cross) else { continue }
                         let corners = spots[a] + spots[b]
                         let across = spots[a].map { crossing + cross($0) }
-                        let removals = across.flatMap { removals(of: bit, in: $0, except: corners) }
+                        let removals = across.flatMap { self.removals(of: bit, in: $0, except: corners) }
                         if !removals.isEmpty {
                             return SudokuStep(technique: .xWing, digits: bit, pattern: corners,
                                               units: [lines.lowerBound + a, lines.lowerBound + b] + across, removals: removals)

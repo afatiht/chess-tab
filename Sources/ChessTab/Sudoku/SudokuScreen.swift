@@ -59,7 +59,7 @@ import SwiftUI
 
     var body: some View {
         HStack(spacing: Gap.xs) {
-            IdentityLabel(colors: SudokuArt.colors, symbol: "square.grid.3x3.fill", name: store.title, detail: detail, rating: nil)
+            IdentityLabel(colors: SudokuArt.colors, symbol: "square.grid.3x3.fill", name: store.title, detail: store.detail, rating: nil)
                 .allowsHitTesting(false)
             Spacer(minLength: Gap.xs)
             IconButton(symbol: "checkerboard.rectangle", label: "Satranca geç", action: openChess)
@@ -68,11 +68,6 @@ import SwiftUI
                        isActive: panel.isPinned) { panel.togglePin() }
             menu
         }
-    }
-
-    private var detail: String {
-        guard let puzzle = store.puzzle else { return store.status }
-        return "\(puzzle.level.name) · \(store.status)"
     }
 
     private var menu: some View {
@@ -103,16 +98,8 @@ import SwiftUI
 
 enum SudokuArt {
     /// Sudokunun simge renkleri
-    static let colors = ["4E8F8A", "1F4F52"]
-
-    static func colors(for level: SudokuLevel) -> [String] {
-        switch level {
-        case .easy: return ["6FA66B", "2F6A3A"]
-        case .medium: return ["D9A441", "8C5A1F"]
-        case .hard: return ["C96A4A", "7A2A1F"]
-        case .expert: return ["7A6AB8", "2E2560"]
-        }
-    }
+    static let colors = SudokuBadge.colors
+    static func colors(for level: SudokuLevel) -> [String] { level.colors }
 }
 
 // MARK: Süre, sayaçlar ve ipucu
@@ -276,7 +263,7 @@ enum SudokuArt {
         action("Geri al", "arrow.uturn.backward", help: "Son yaptığını geri al (⌘Z)") { store.undo() }
             .disabled(!store.canUndo)
         action("Sil", "eraser", help: "Seçili kutuyu boşalt (⌫)") { store.erase() }
-            .disabled(!canErase)
+            .disabled(!store.canErase)
         Button { store.isNoting.toggle() } label: { Label("Not", systemImage: store.isNoting ? "pencil.circle.fill" : "pencil") }
             .buttonStyle(CompactButtonStyle(prominent: store.isNoting))
             .help(store.isNoting ? "Not kipini kapat (N)" : "Rakamları küçük not olarak yaz (N)")
@@ -297,11 +284,6 @@ enum SudokuArt {
     private var hintTitle: String {
         guard let hint = store.hint else { return "İpucu" }
         return hint.kind == .fix ? "Sil" : "Yerleştir"
-    }
-
-    private var canErase: Bool {
-        guard let cell = store.selected, !store.isGiven(cell) else { return false }
-        return store.entries[cell] != 0 || store.notes[cell] != 0
     }
 
     private func action(_ title: String, _ symbol: String, help: String, perform: @escaping () -> Void) -> some View {
@@ -345,7 +327,7 @@ enum SudokuArt {
                     .font(.system(size: 28, weight: .bold, design: .serif))
                     .foregroundStyle(theme.text)
                     .accessibilityAddTraits(.isHeader)
-                Text(verbatim: note)
+                Text(verbatim: store.solvedNote)
                     .font(.system(size: 12.5))
                     .foregroundStyle(theme.secondaryText)
                     .multilineTextAlignment(.center)
@@ -371,14 +353,5 @@ enum SudokuArt {
             IconButton(symbol: "xmark", label: "Tabloya bak", action: dismiss)
                 .offset(x: Gap.s, y: -Gap.s)
         }
-    }
-
-    private var note: String {
-        var parts = [store.day == nil ? "\(level.name) bulmaca tamam." : "Günün sudokusu tamam."]
-        if store.day != nil, store.dailyStreak > 1 { parts.append("Serin \(store.dailyStreak) gün oldu.") }
-        let best = store.stats.best[level.rawValue]
-        if store.stats.solved[level.rawValue] > 1, best == store.elapsed { parts.append("Bu düzeydeki en iyi süren!") }
-        if store.mistakes == 0, store.hintCount == 0 { parts.append("Hatasız ve ipuçsuz.") }
-        return parts.joined(separator: " ")
     }
 }

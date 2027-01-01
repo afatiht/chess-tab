@@ -2,6 +2,7 @@ import CHost
 import ChessCore
 import ChessPlay
 import FoundationEssentials
+import SudokuCore
 
 /// Sayfanın arkasındaki oyun: maç, senkron ve masalar.
 @MainActor final class App {
@@ -9,6 +10,7 @@ import FoundationEssentials
 
     private let settings = AppSettings()
     private let store: GameStore
+    private let sudoku: SudokuStore
     private let sync: Sync
     private let hub: Hub
 
@@ -16,6 +18,8 @@ import FoundationEssentials
         let announce: (GameEvent) -> Void = { event in _ = "\(event)".withBytes { host_event($0, $1) } }
         store = GameStore(settings: settings)
         store.onEvent = announce
+        sudoku = SudokuStore(settings: settings)
+        sudoku.onEvent = announce
         sync = Sync(store: store)
         hub = Hub(settings: settings, onEvent: announce)
     }
@@ -46,8 +50,11 @@ import FoundationEssentials
         return Snapshot(
             settings: .init(theme: settings.themeID, pieces: settings.pieceSetID, sound: settings.soundOn, evalBar: settings.showEvalBar,
                             targets: settings.showLegalMoves, coordinates: settings.showCoordinates, coach: settings.coachOn,
-                            detailed: settings.coachDetailOn, chatter: settings.chatterOn, volume: settings.volume),
+                            detailed: settings.coachDetailOn, chatter: settings.chatterOn, sudokuChecks: settings.sudokuChecksOn,
+                            volume: settings.volume),
+            active: settings.activeGame.rawValue,
             game: makeStoreView(store, settings: settings),
+            sudoku: makeSudokuView(sudoku),
             duel: hub.table(id).map { makeDuelView($0, settings: settings) },
             sync: .init(status: sync.status.rawValue, devices: sync.deviceCount, key: sync.key?.text, problem: sync.problem,
                         local: sync.conflict.map { side($0.local) }, remote: sync.conflict.map { side($0.remote) }),
@@ -139,7 +146,27 @@ import FoundationEssentials
         case "fen": return Reply(text: board.fen)
         case "checkFEN": return Reply(problem: GameStore.problem(withFEN: command.text ?? ""))
         case "loadFEN": return Reply(ok: store.load(fen: command.text ?? ""))
-        case "save": store.saveNow()
+        case "save":
+            store.saveNow()
+            sudoku.saveNow()
+        // Sudoku
+        case "game": if let kind = command.text.flatMap(GameKind.init(rawValue:)) { settings.activeGame = kind }
+        case "sudokuNew": sudoku.start(SudokuLevel(rawValue: command.number ?? 0) ?? .easy)
+        case "sudokuDaily": sudoku.startDaily()
+        case "sudokuRestart": sudoku.restart()
+        case "sudokuSelect": command.square.map(sudoku.select)
+        // `number`: sağa, `other`: aşağı
+        case "sudokuMove": sudoku.moveSelection(dx: command.number ?? 0, dy: command.other ?? 0)
+        case "sudokuEnter": command.number.map(sudoku.enter)
+        case "sudokuErase": sudoku.erase()
+        case "sudokuNotes": sudoku.isNoting = isOn
+        case "sudokuUndo": sudoku.undo()
+        case "sudokuHint": sudoku.requestHint()
+        case "sudokuDismissHint": sudoku.dismissHint()
+        // Süre yalnız sudoku ekranı göz önündeyken işler.
+        case "sudokuActive": sudoku.setActive(isOn)
+        case "sudokuChecks": settings.sudokuChecksOn = isOn
+        case "dismissSudokuNotice": sudoku.dismissStorageNotice()
         // Ayarlar
         case "theme": if let id = command.text { settings.themeID = id }
         case "pieces": if let id = command.text { settings.pieceSetID = id }
