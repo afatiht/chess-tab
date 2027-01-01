@@ -61,6 +61,10 @@ public struct PanelShortcut: Codable, Equatable, Sendable {
     public var hotkey: PanelShortcut {
         didSet { defaults.set(hotkey == .standard ? nil : try? JSONEncoder().encode(hotkey), forKey: "hotkey") }
     }
+    /// Panelde açık duran oyun; panel kapanıp açılınca oyuncu bıraktığı yerde bulur.
+    public var activeGame: GameKind { didSet { defaults.set(activeGame.rawValue, forKey: "activeGame") } }
+    /// Sudokuda yanlış rakamı girildiği anda göster ve say
+    public var sudokuChecksOn: Bool { didSet { defaults.set(sudokuChecksOn, forKey: "sudokuChecksOn") } }
     /// Kullanıcının seçtiği tahta kenarı (pt): 320, 400, 480
     public var preferredBoardSize: Double { didSet { defaults.set(preferredBoardSize, forKey: "boardSize") } }
     /// Panelin ekranına sığan en büyük kenar; kaydedilmez
@@ -82,6 +86,8 @@ public struct PanelShortcut: Codable, Equatable, Sendable {
         coachDetailOn = b("coachDetailOn", false)
         chatterOn = b("chatterOn", true); showMoveInMenuBar = b("showMoveInMenuBar", true)
         hotkeyOn = b("hotkeyOn", true); preferredBoardSize = n("boardSize", 400)
+        activeGame = defaults.string(forKey: "activeGame").flatMap(GameKind.init(rawValue:)) ?? .chess
+        sudokuChecksOn = b("sudokuChecksOn", true)
         let saved = defaults.data(forKey: "hotkey").flatMap { try? JSONDecoder().decode(PanelShortcut.self, from: $0) }
         hotkey = saved.flatMap { $0.problem == nil ? $0 : nil } ?? .standard
     }
