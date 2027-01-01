@@ -20,6 +20,7 @@ Simgeye tıklayın, tahta açılsın; hamlenizi yapıp işinize dönün. Oyun b�
 - **Zaman makinesi**: Oyunda geriye gidip eski konumlara bakar, sonra canlı oyuna dönersiniz.
 - **Derece ve gelişim**: Çırak'tan Efsane'ye sekiz derece. Defterde puanınızın ve hamlelerinizin isabetinin seyrini, geçmiş oyunlarınızı ve her müdavime karşı sonuçlarınızı görürsünüz. Birden çok ipucu ya da geri alma kullanılan oyun puan kazandırmaz; panodan yüklenen konumla başlayan oyun deftere geçmez.
 - **Bulmacalar**: Kısa taktik soruları ve her gün yenilenen günün bulmacası.
+- **Sudoku**: Satranca ara vermek için dört düzeyde bulmaca ve herkese aynı gelen günün sudokusu. Not kipi, gerekçesini söyleyen ipuçları ve düzey düzey çözüm süreleri vardır.
 - **Beş tema, iki taş takımı**: Ceviz, İznik, Gece Kahvesi, Mermer ve Ebru; Klasik ve Selçuklu taşlar.
 - **PGN ve FEN**: Oyunu kopyalayın, panodaki bir konumu yükleyin.
 - **Uygulama içinden güncelleme**: Yeni sürümler GitHub Releases üzerinden indirilir.
@@ -62,10 +63,10 @@ Henüz yayımlanmamış bir değişikliği denemek için deponun **Actions** sek
 
 ## Web sürümü
 
-**[chesstab.space.fast](https://chesstab.space.fast/)** aynı kıraathaneyi telefona ve tablete taşır: müdavimler, koç, zaman makinesi, bulmacalar, defter, temalar, gerçek rakipler ve Mac ile canlı senkron. Hesap açmak gerekmez.
+**[chesstab.space.fast](https://chesstab.space.fast/)** aynı kıraathaneyi telefona ve tablete taşır: müdavimler, koç, zaman makinesi, bulmacalar, Sudoku, defter, temalar, gerçek rakipler ve Mac ile canlı senkron. Hesap açmak gerekmez.
 
 - **Uygulama gibi kullanın.** iPhone ve iPad'de Safari'de açın, **Paylaş > Ana Ekrana Ekle** deyin; Android'de tarayıcı menüsünden **Yükle** seçeneğini kullanın. Tam ekran açılır.
-- **İnternetsiz oynayın.** Bir kez açıldıktan sonra bilgisayara karşı oyun, koç ve bulmacalar bağlantı istemez. Gerçek rakip ve senkron, bağlantı gelince sürer.
+- **İnternetsiz oynayın.** Bir kez açıldıktan sonra bilgisayara karşı oyun, koç, bulmacalar ve Sudoku bağlantı istemez. Gerçek rakip ve senkron, bağlantı gelince sürer.
 - **Tek elle ya da yatay.** Dikeyde düğmeler başparmağın altındadır; telefonu çevirince tahta bir yana, geri kalanı öteki yana geçer.
 - **Mac'le eşleyin.** Mac'teki senkron anahtarını web sürümünde **Ayarlar** ekranına girin; oyun ve defter ikisinde birlikte ilerler.
 
@@ -91,6 +92,29 @@ Taşı sürükleyin ya da önce taşa, sonra gideceği kareye tıklayın. Rakip 
 | <kbd>⌘</kbd> <kbd>,</kbd> | Ayarlar |
 | <kbd>⌘</kbd> <kbd>W</kbd> | Paneli kapat |
 | <kbd>⌘</kbd> <kbd>Q</kbd> | Uygulamadan çık |
+
+## Sudoku
+
+Masanın başlığındaki ızgara simgesi Sudoku'ya, oradaki tahta simgesi satranca geçirir; menü çubuğu simgesinin sağ tık menüsünde ve Müdavimler ekranında da **Sudoku** vardır. Satranç oyununuz yerinde bekler, ChessTab en son hangi oyundaysanız onunla açılır.
+
+- **Dört düzey.** Kolay, Orta, Zor ve Usta. Her bulmacanın tek çözümü vardır ve tahmin gerektirmez; düzey, çözmek için gereken en ince tekniğe göre belirlenir.
+- **Günün sudokusu.** Her gün herkese aynı bulmaca gelir: hafta başında kolay, pazar günü usta işi. Üst üste çözdüğünüz günler seri olarak sayılır.
+- **Not kipi.** Açıkken rakamlar kutuya küçük aday olarak düşer. Bir rakamı yerleştirdiğinizde aynı satır, sütun ve kutudaki notlardan silinir.
+- **İpucu.** İlk basışta sıradaki adımı gerekçesiyle gösterir, ikincide yerleştirir. Tabloda yanlış bir rakam varsa önce onu söyler.
+- **Hataları göster.** Açıkken yanlış rakam yazıldığı anda işaretlenir ve sayılır. Ayarlardan kapatırsanız yalnızca aynı satır, sütun ya da kutuda çakışan rakamlar işaretlenir.
+- **Süre.** Saat yalnızca bulmaca ekrandayken işler; iki dakika dokunmazsanız durur. Her düzeyde çözüm sayınız, en iyi ve ortalama süreniz tutulur.
+
+| Tuş | İşlev |
+|---|---|
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Seçili kutuyu gezdir |
+| <kbd>1</kbd> … <kbd>9</kbd> | Rakamı yaz; not kipinde aday olarak ekle ya da kaldır |
+| <kbd>⌫</kbd>, <kbd>0</kbd> veya <kbd>Boşluk</kbd> | Kutuyu sil |
+| <kbd>N</kbd> | Not kipini aç veya kapat |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | Geri al |
+| <kbd>⌘</kbd> <kbd>I</kbd> | İpucu |
+| <kbd>⌘</kbd> <kbd>N</kbd> | Yeni bulmaca |
+
+Sudoku bulmacanız ve süreleriniz cihazda kalır; senkrona katılmaz.
 
 ## Gerçek rakiple oynamak
 
@@ -140,7 +164,7 @@ Uygulamayı kaldırmak için ChessTab'dan çıkıp `ChessTab.app` dosyasını si
 ## Geliştirme
 
 ```sh
-swift test                         # kurallar, motor ve oyun akışı testleri
+swift test                         # kurallar, motor, sudoku ve oyun akışı testleri
 swift run ChessTab                 # paketlemeden çalıştırır (yalnızca macOS); kayıtları ayrı durur
 ./scripts/build-app.sh             # dist/ içine evrensel uygulama ve ChessTab.zip
 ./scripts/make-dmg.sh              # dist/ içindeki uygulamadan ChessTab.dmg
@@ -167,7 +191,7 @@ Rölenin testleri yerelde çalışır, canlı röleye bağlanmaz (Node 22 gereki
 
 1. `VERSION` dosyasını güncelleyin.
 2. `surum-notlari/<sürüm>.md` dosyasını yazın. İlk satır uygulamadaki güncelleme şeridinde görünür: en çok 80 karakterlik düz bir cümle olsun. Kurulum bölümü kendiliğinden eklenir. `./scripts/release-notes.sh <sürüm>` sonucu gösterir.
-3. Değişiklikleri gönderin, derleme yeşilse aynı numarayla bir etiket gönderin (örneğin `v1.4.0`).
+3. Değişiklikleri gönderin, derleme yeşilse aynı numarayla bir etiket gönderin (örneğin `v1.5.0`).
 
 Gerisini GitHub Actions yapar: sınar, paketler, arşivdeki uygulamayı açıp dener, dosyaları taslak sürüme yükler ve hepsi doğrulanınca yayımlar. Sürümü siteden açmanız gerekmez; açtıysanız dosyaları hazır olana kadar taslağa alınır, elle yazdığınız notlar korunur. Not dosyası eksikse yayın durur. Yayımlanmış sürümün dosyaları değiştirilmez; düzeltme için yeni numara verin.
 
