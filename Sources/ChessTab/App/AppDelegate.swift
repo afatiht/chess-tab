@@ -6,6 +6,7 @@ import ChessPlay
     private let settings = AppSettings()
     private let state = PanelState()
     private lazy var store = GameStore(settings: settings, directory: DataFolder.current, hostTag: HostTag.current)
+    private lazy var sudoku = SudokuStore(settings: settings, directory: DataFolder.current)
     private lazy var sound = SoundPlayer(settings: settings)
     private lazy var hotKey = HotKey { [weak self] in self?.panelController?.toggle() }
 
@@ -25,10 +26,11 @@ import ChessPlay
             onToggle: { [weak self] in self?.statusClicked() },
             menu: { [weak self] in self?.makeStatusMenu() ?? NSMenu() })
         statusItem = status
-        panelController = PanelController(store: store, settings: settings, state: state,
+        panelController = PanelController(store: store, sudoku: sudoku, settings: settings, state: state,
                                           statusFrame: { [weak status] in status?.screenFrame })
 
         store.onEvent = { [sound] event in sound.play(event) }
+        sudoku.onEvent = { [sound] event in sound.play(event) }
         // Önce senkron: cevabı başka Mac'in hesapladığı oyunda `resume` beklemeyi bilsin.
         sync.start()
         duels.onEvent = { [sound] event in sound.play(event) }
@@ -42,7 +44,10 @@ import ChessPlay
             if state.shortcutMessage != message { state.shortcutMessage = message }
         }
 
-        state.updater.willRelaunch = { [store] in store.saveNow() }
+        state.updater.willRelaunch = { [store, sudoku] in
+            store.saveNow()
+            sudoku.saveNow()
+        }
         state.updater.start()
 
         if let name = SingleInstance.showRequest {
@@ -68,6 +73,7 @@ import ChessPlay
 
     func applicationWillTerminate(_ notification: Notification) {
         store.saveNow()
+        sudoku.saveNow()
         // Güncellemeden hemen sonra kapatılan sürüm açılamamış sayılmasın.
         state.updater.confirmLaunch()
     }
@@ -100,7 +106,11 @@ import ChessPlay
     @objc private func togglePanel(_ sender: Any?) { panelController?.toggle() }
     @objc private func closePanel(_ sender: Any?) { panelController?.hide() }
     @objc private func openNewGame(_ sender: Any?) { open(.newGame) }
+    @objc private func openSudoku(_ sender: Any?) { open(.sudoku) }
     @objc private func openSettings(_ sender: Any?) { open(.settings) }
+
+    /// ⌘N açık olan oyunun seçim ekranını açar.
+    @objc private func openNewGameForActiveGame(_ sender: Any?) { open(settings.activeGame == .sudoku ? .sudokuHome : .newGame) }
 
     @objc private func togglePin(_ sender: Any?) {
         state.togglePin()
@@ -111,6 +121,7 @@ import ChessPlay
     @objc private func openDailyPuzzle(_ sender: Any?) {
         let puzzle = store.dailyPuzzle
         if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
+        settings.activeGame = .chess
         open(.game)
     }
 
@@ -147,6 +158,9 @@ import ChessPlay
         let puzzle = item("Günün bulmacası", #selector(openDailyPuzzle(_:)))
         puzzle.state = store.isDailySolved ? .on : .off
         menu.addItem(puzzle)
+        let sudokuItem = item("Sudoku", #selector(openSudoku(_:)))
+        sudokuItem.state = settings.activeGame == .sudoku ? .on : .off
+        menu.addItem(sudokuItem)
 
         menu.addItem(.separator())
         menu.addItem(item("Ayarlar…", #selector(openSettings(_:))))
@@ -162,7 +176,7 @@ import ChessPlay
         app.addItem(NSMenuItem(title: "Çıkış", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         let game = NSMenu(title: "Oyun")
-        game.addItem(item("Yeni oyun…", #selector(openNewGame(_:)), key: "n"))
+        game.addItem(item("Yeni oyun…", #selector(openNewGameForActiveGame(_:)), key: "n"))
 
         // Metin kutuları için. Oyun ekranında ⌘Z'yi önce panelin kendi kısayolu alır: hamleyi geri alır, buraya ulaşmaz.
         let edit = NSMenu(title: "Düzen")

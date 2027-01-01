@@ -8,7 +8,7 @@ import WASILibc
 struct Snapshot: Encodable {
     struct Settings: Encodable {
         var theme, pieces: String
-        var sound, evalBar, targets, coordinates, coach, detailed, chatter: Bool
+        var sound, evalBar, targets, coordinates, coach, detailed, chatter, sudokuChecks: Bool
         var volume: Double
     }
     struct Side: Encodable {
@@ -49,7 +49,10 @@ struct Snapshot: Encodable {
     }
 
     var settings: Settings
+    /// Açık duran oyun: "chess", "sudoku"
+    var active: String
     var game: StoreView
+    var sudoku: SudokuView
     var duel: DuelView?
     var sync: SyncView
     var hub: HubView

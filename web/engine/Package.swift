@@ -13,6 +13,7 @@ let package = Package(
                 "CHost",
                 .product(name: "ChessCore", package: "ChessTab"),
                 .product(name: "ChessPlay", package: "ChessTab"),
+                .product(name: "SudokuCore", package: "ChessTab"),
             ],
             linkerSettings: [.unsafeFlags(["-Xclang-linker", "-mexec-model=reactor", "-Xlinker", "-z", "-Xlinker", "stack-size=1048576", "-Xlinker", "--gc-sections"])]
         ),

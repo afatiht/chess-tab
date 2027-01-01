@@ -6,6 +6,7 @@ import { celebrate, TeaGlass } from "./effects.js";
 import { Game } from "./game.js";
 import { Avatar, BigButton, Button, Card, Field, Figure, Icon, IconButton, NickAvatar, Note, RivalAvatar, Row, signed, Title, Toggle } from "./parts.js";
 import { GrowthCard, HistoryCard, RankAvatar, RankCard, RecordCard, RivalsCard } from "./stats.js";
+import { clock, DailyCard, LevelCard, measure as measureSudoku, SudokuTable, timeOf } from "./sudoku.js";
 import { h, render } from "./view.js";
 
 let game, state, art, sounds;
@@ -25,23 +26,34 @@ const ui = {
   isResetting: false, canInstall: null,
   /** Defter: bakılan dönem (0: hepsi, boş: olağan), gösterilen geçmiş satırı, grafikte seçili maç */
   book: { span: null, rows: 8, pick: null, showsRanks: false },
+  /** Sudoku: seçim ekranında işaretli bulmaca ("daily" ya da düzeyin sırası), çözüm kartı kapatılan bulmaca */
+  sudoku: { choice: null, seen: null },
 };
 const set = (change) => { Object.assign(ui, change); draw(); };
 
 // MARK: Gezinme
 
 const depth = () => history.state?.depth ?? 0;
+/** Açık duran oyunun masası: en alttaki ekran */
+const tableScreen = () => (state.active === "sudoku" && state.sudoku.open ? "sudoku" : "game");
+const kinds = { game: "chess", sudoku: "sudoku" };
+/** Geçmiş en alta sarılırken varılacak masa. Bu sırada menü ayrıca geri gitmez; en alttaki kayıt varınca bu masayla yazılır. */
+let unwinding = null;
 
 /** Telefonun geri hareketi de çalışsın diye her ekran geçmişe yazılır. */
 function go(screen, duel = null) {
+  // Masada bulmaca yoksa önce biri seçilir.
+  if (screen === "sudoku" && !state.sudoku.open) screen = "sudokuHome";
   if (screen === "newGame") {
     // Yeni oyun ekranı maçın durumunu gösterir; bulmacadaysak önce masaya döneriz.
     act("exitPuzzle");
     ui.opponent = null;
   }
+  // Masaya oturulan oyun açık oyundur; sayfa bir dahaki sefere onunla açılır.
+  if (kinds[screen] && kinds[screen] !== state.active) act("game", { text: kinds[screen] });
   if (screen === ui.screen && duel === ui.duel) return set({ sheet: null });
-  if (screen === "game") {
-    if (depth() > 0) history.go(-depth()); else history.replaceState({ screen, depth: 0 }, "");
+  if (kinds[screen]) {
+    if (depth() > 0) { unwinding = screen; history.go(-depth()); } else history.replaceState({ screen, depth: 0 }, "");
   } else if (history.state?.isSheet) history.replaceState({ screen, duel, depth: depth() }, "");
   else history.pushState({ screen, duel, depth: depth() + 1 }, "");
   show(screen, duel);
@@ -50,6 +62,7 @@ function show(screen, duel = null) {
   Object.assign(ui, {
     screen, duel, sheet: null, isEnding: false, isLeaving: false, isWelcoming: false, isResetting: false,
     book: { ...ui.book, rows: 8, pick: null, showsRanks: false }, join: { isEntering: false, text: "", message: null }, nick: { draft: null, isTooShort: false },
+    sudoku: { ...ui.sudoku, choice: null },
   });
   game.table = screen === "duel" ? duel : null;
   watch();
@@ -62,11 +75,17 @@ function openSheet(sheet) {
   set({ sheet });
 }
 function closeSheet(steps = 1) {
-  if (history.state?.isSheet) history.go(-steps);
+  if (history.state?.isSheet && !unwinding) history.go(-steps);
   set({ sheet: null });
 }
-const back = () => (depth() > 0 ? history.back() : go("game"));
-const watch = () => act("watch", { table: document.hidden ? null : game.table });
+const back = () => (depth() > 0 ? history.back() : go(tableScreen()));
+/** Sudokunun süresi yalnız tablosu göz önündeyken işler. */
+let isAttending = null;
+function attend() {
+  const isOn = ui.screen === "sudoku" && !document.hidden;
+  if (isOn !== isAttending) { isAttending = isOn; act("sudokuActive", { isOn }); }
+}
+const watch = () => { act("watch", { table: document.hidden ? null : game.table }); attend(); };
 
 // MARK: Pano ve paylaşma
 
@@ -110,6 +129,7 @@ function measure() {
   const box = root.getBoundingClientRect(), style = getComputedStyle(root);
   const width = box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const height = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  if (ui.screen === "sudoku") return measureSudoku(width, height);
   const bar = state.settings.evalBar && ui.screen === "game" ? 14 : 0;
   const isDetailed = state.settings.coach && state.settings.detailed && ui.screen === "game";
   if (width > height * 1.05) {
@@ -230,6 +250,7 @@ function GameScreen() {
     h("div", { class: "identity" }, h("b", null, isPuzzle ? store.puzzleTitle : person.name), h("span", null, isPuzzle ? store.puzzleGoal : `${person.title} · ${person.rating}`)),
     h("div", { class: `tea-spot${store.thinking ? " brewing" : ""}`, key: "tea", title: "Rakibin düşünüyor" }, h("canvas", { node: headerTea.el, key: "canvas" })),
     (state.hub.newsText || state.hub.turns > 0) && IconButton({ key: "duels", icon: "people", active: true, label: state.hub.newsText ?? "Gerçek rakibinle masada sıra sende", onclick: () => (state.hub.newsTable ? go("duel", state.hub.newsTable) : go("tables")) }),
+    IconButton({ key: "sudoku", icon: "grid", label: "Sudoku’ya geç", onclick: () => go("sudoku") }),
     state.sync.key && h("button", { key: "sync", class: "icon-button sync-mark", "aria-label": syncLabel(), title: syncLabel(), onclick: () => go("settings") }, Icon({ name: "devices" }), h("b", { class: `sync-dot ${state.sync.status}` })),
   ];
   const message = isPuzzle
@@ -331,10 +352,10 @@ function WaitingRoom({ duel, header, message }) {
 // MARK: Alt ekranlar
 
 /** Başlık üstte, geri dönüş ayrıca başparmağın altında */
-const Page = ({ title, footer, key }, ...children) => h("main", { class: "page", key: key ?? title },
-  h("header", null, IconButton({ icon: "back", label: "Geri", onclick: back }), h("h1", null, title)),
+const Page = ({ title, footer, key, trailing }, ...children) => h("main", { class: "page", key: key ?? title },
+  h("header", null, IconButton({ icon: "back", label: "Geri", onclick: back }), h("h1", null, title), trailing),
   h("div", { class: "scroll" }, h("div", { class: "column" }, children)),
-  h("footer", null, h("button", { class: "back-button", "aria-label": "Oyuna dön", onclick: () => go("game") }, Icon({ name: "back" })), footer ?? h("button", { class: "button", onclick: () => go("game") }, "Oyuna dön")));
+  h("footer", null, h("button", { class: "back-button", "aria-label": "Oyuna dön", onclick: () => go(tableScreen()) }, Icon({ name: "back" })), footer ?? h("button", { class: "button", onclick: () => go(tableScreen()) }, "Oyuna dön")));
 
 function EntryCard({ colors, symbol, title, detail, trailing, onclick }) {
   return h("button", { class: "entry", onclick }, Avatar({ colors, symbol, size: 38 }), h("span", null, h("b", null, title), h("small", null, detail)), trailing ?? Icon({ name: "open" }));
@@ -363,6 +384,8 @@ function NewGameScreen() {
       detail: hub.turns > 0 ? (hub.turns === 1 ? "Bir masada sıra sende" : `${hub.turns} masada sıra sende`) : hub.tables.length ? `${hub.tables.length} masan var` : "Arkadaşını davet et ya da rakip bul" }),
     EntryCard({ colors: ["D9A441", "8C4A1F"], symbol: daily.solved ? "check" : "puzzle", title: "Günün bulmacası", detail: daily.solved ? "Bugünkünü çözdün, yarın yenisi gelecek." : daily.goal,
       trailing: stats.puzzleStreak > 0 ? h("em", { title: "Aralıksız çözdüğün gün sayısı" }, Icon({ name: "flame" }), `${stats.puzzleStreak} gün`) : null, onclick: () => { act("dailyPuzzle"); go("game"); } }),
+    h("button", { class: "entry plain", key: "sudoku", onclick: () => go("sudoku") }, Avatar({ colors: catalog.sudoku.colors, symbol: "grid", size: 38 }),
+      h("span", null, h("b", null, "Sudoku"), h("small", null, state.sudoku.invitation)), Icon({ name: "open" })),
     h("div", { class: "people", role: "radiogroup", "aria-label": "Rakip" }, catalog.people.map((person) => {
       const isSelected = person.id === selected, wins = stats.beaten[person.id] ?? 0;
       return h("button", { key: person.id, class: `person${isSelected ? " selected" : ""}`, role: "radio", "aria-checked": String(isSelected), onclick: () => set({ opponent: person.id }) },
@@ -371,6 +394,43 @@ function NewGameScreen() {
           h("span", { class: "bio" }, person.bio),
           h("span", { class: "tags" }, person.style, wins > 0 ? h("i", { class: "t-best" }, `${wins} kez yendin`) : person.id === stats.matched && h("i", { class: "accent" }, "Tam dengin"))));
     })));
+}
+
+// MARK: Sudoku
+
+/** Görüntünün alındığı an; sudokunun saati buradan sayar. */
+let receivedAt = Date.now();
+
+function SudokuScreen() {
+  const view = state.sudoku;
+  const on = {
+    select: (square) => act("sudokuSelect", { square }), enter: (number) => act("sudokuEnter", { number }), erase: () => act("sudokuErase"),
+    undo: () => act("sudokuUndo"), notes: () => act("sudokuNotes", { isOn: !view.noting }), hint: () => act("sudokuHint"), dismissHint: () => act("sudokuDismissHint"),
+    next: () => act("sudokuNew", { number: view.level }), choose: () => go("sudokuHome"), chess: () => go("game"), menu: () => openSheet("sudoku"),
+    hideCard: () => set({ sudoku: { ...ui.sudoku, seen: view.givens } }),
+  };
+  const notice = view.notice && h("div", { class: "card notice", key: "notice", role: "status" }, Icon({ name: "warning", class: "warn" }), h("p", null, view.notice),
+    IconButton({ icon: "x", label: "Uyarıyı kapat", onclick: () => act("dismissSudokuNotice") }));
+  return SudokuTable({ view, catalog, layout, time: timeOf(view, receivedAt), showsMistakes: state.settings.sudokuChecks, isCardHidden: ui.sudoku.seen === view.givens, on, banner: notice });
+}
+
+function SudokuHomeScreen() {
+  const view = state.sudoku, choice = ui.sudoku.choice ?? (view.daily.solved ? (view.open ? view.level : 0) : "daily");
+  const choose = (value) => set({ sudoku: { ...ui.sudoku, choice: value } });
+  // Seçilen bulmaca zaten masada, yarım duruyor.
+  const isContinuing = choice === "daily" && view.daily.open;
+  const start = () => {
+    if (choice === "daily") act("sudokuDaily"); else act("sudokuNew", { number: choice });
+    navigator.storage?.persist?.();
+    go("sudoku");
+  };
+  const footer = h("div", { class: "start solo" },
+    view.hasProgress && !isContinuing && h("p", { class: "note warning" }, Icon({ name: "warning" }), "Yarım kalan bulmacan silinecek."),
+    BigButton({ label: isContinuing ? "Kaldığın yerden sür" : "Başla", onclick: start }));
+  return Page({ title: "Sudoku", footer, trailing: view.summary && h("small", null, view.summary) },
+    h("div", { class: "people", role: "radiogroup", "aria-label": "Bulmaca" },
+      DailyCard({ view, isSelected: choice === "daily", select: () => choose("daily") }),
+      catalog.sudoku.levels.map((level, number) => LevelCard({ level, number, record: view.records[number], isSelected: choice === number, select: () => choose(number) }))));
 }
 
 let bookCache = { key: null, view: null };
@@ -407,6 +467,7 @@ function SettingsScreen() {
         oninput: (event) => act("volume", { value: Number(event.target.value) }), onchange: () => sounds.play("move") }), Icon({ name: "sound.on" }))),
     Card({ title: "Oyun" }, toggle("coach", "Koç", "Hamle rozetleri ve yorumlar"), toggle("detailed", "Detaylı açıklama", "Koç, hamleleri notasyonla değil sözcüklerle anlatır"),
       toggle("chatter", "Rakibin sohbeti", "Konuşma balonları"), toggle("evalBar", "Değerlendirme çubuğu"), toggle("targets", "Gidilebilecek kareler"), toggle("coordinates", "Koordinatlar")),
+    Card({ title: "Sudoku" }, toggle("sudokuChecks", "Hataları göster", "Yanlış rakam yazıldığı anda işaretlenir ve sayılır")),
     SyncCard(), PositionCard(), InstallHint({ place: "settings" }),
     h("p", { class: "version" }, `ChessTab ${version}`));
 }
@@ -528,9 +589,11 @@ function Sheet() {
   const close = () => closeSheet();
   const item = (label, icon, onclick, disabled) => h("button", { key: label, onclick: () => { onclick(); closeSheet(); }, disabled }, Icon({ name: icon }), label);
   let items;
-  if (ui.sheet === "menu") items = [item("Yeni oyun", "plus", () => go("newGame")), item("Gerçek rakip", "people", () => go("tables")), item("Günün bulmacası", "puzzle", () => act("dailyPuzzle")), item("Defter ve istatistikler", "book", () => go("stats")),
+  if (ui.sheet === "menu") items = [item("Yeni oyun", "plus", () => go("newGame")), item("Gerçek rakip", "people", () => go("tables")), item("Günün bulmacası", "puzzle", () => act("dailyPuzzle")), item("Sudoku", "grid", () => go("sudoku")), item("Defter ve istatistikler", "book", () => go("stats")),
     h("hr", { key: "a" }), item("PGN kopyala", "copy", () => { copy(act("pgn").text, "menu"); toast("Oyunun kaydı kopyalandı."); }, !state.game.isMatch || state.game.count === 0), item("Konumu kopyala (FEN)", "copy", () => { copy(act("fen").text, "menu"); toast("Konum kopyalandı."); }),
     h("hr", { key: "b" }), item("Ayarlar", "gear", () => go("settings"))];
+  else if (ui.sheet === "sudoku") items = [item("Yeni sudoku…", "plus", () => go("sudokuHome")), item("Baştan başla", "restart", () => act("sudokuRestart"), !state.sudoku.hasProgress),
+    h("hr", { key: "a" }), item("Satranca geç", "board", () => go("game")), h("hr", { key: "b" }), item("Ayarlar", "gear", () => go("settings"))];
   else if (ui.sheet === "duel") items = [item("Tahtayı çevir", "flip", () => act("flip")), item("PGN kopyala", "copy", () => { copy(act("pgn").text, "menu"); toast("Oyunun kaydı kopyalandı."); }, state.duel?.store.count === 0),
     h("hr", { key: "a" }), h("button", { key: "tables", onclick: () => closeSheet(2) }, Icon({ name: "people" }), "Masalara dön"), item("Masadan kalk…", "x", () => set({ isLeaving: true }))];
   else items = catalog.remarks.map((line, number) => h("button", { key: line, onclick: () => { act("say", { number }); closeSheet(); } }, line));
@@ -560,9 +623,10 @@ function draw() {
   if (!state) return;
   applyTheme();
   if (ui.screen === "duel" && !state.duel) return go("tables");
+  if (ui.screen === "sudoku" && !state.sudoku.open) return go("game");
   presentResult(false);
   layout = measure();
-  const screens = { game: GameScreen, newGame: NewGameScreen, stats: StatsScreen, settings: SettingsScreen, tables: TablesScreen, duel: DuelScreen };
+  const screens = { game: GameScreen, newGame: NewGameScreen, stats: StatsScreen, settings: SettingsScreen, tables: TablesScreen, duel: DuelScreen, sudoku: SudokuScreen, sudokuHome: SudokuHomeScreen };
   render([screens[ui.screen](), Sheet(), ui.toast && h("button", { class: "toast", key: ui.toast.text, role: "status", onclick: () => { const { action } = ui.toast; ui.toast = null; action?.(); draw(); } }, ui.toast.text)], root);
 
   const store = ui.screen === "duel" ? state.duel?.store : ui.screen === "game" ? state.game : null;
@@ -572,6 +636,33 @@ function draw() {
     const strip = root.querySelector(".strip"), current = strip?.querySelector(".current");
     if (current) strip.scrollTo({ left: current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2, top: current.offsetTop - (strip.clientHeight - current.offsetHeight) / 2, behavior: "smooth" });
   }
+  followSudoku();
+}
+
+/** Sudokunun saati işlerken ekran saniyede bir yenilenir; ok tuşlarıyla gezilirken odak seçili kutuyu izler. */
+let ticker = null;
+function followSudoku() {
+  const isOpen = ui.screen === "sudoku", view = state.sudoku;
+  const runs = isOpen && !view.solved && (Date.now() - receivedAt) / 1000 < view.idle;
+  if (runs && !ticker) ticker = setInterval(draw, 1000);
+  else if (!runs && ticker) { clearInterval(ticker); ticker = null; }
+  const focused = document.activeElement;
+  if (isOpen && view.selected != null && focused?.classList.contains("cell") && Number(focused.dataset.at) !== view.selected) {
+    root.querySelector(`.cell[data-at="${view.selected}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+/** Mac'teki tuşlar: oklar gezdirir, rakam yazar, N not kipini açar. Boşluk düğmelere kalır. */
+function sudokuKey(event) {
+  const { key } = event;
+  if (arrows[key]) act("sudokuMove", { number: arrows[key][0], other: arrows[key][1] });
+  else if (/^[1-9]$/.test(key)) act("sudokuEnter", { number: Number(key) });
+  else if (key === "Backspace" || key === "Delete" || key === "0") act("sudokuErase");
+  else if (key.toLowerCase() === "n") act("sudokuNotes", { isOn: !state.sudoku.noting });
+  else if (key === "Escape" && state.sudoku.hint) act("sudokuDismissHint");
+  else return;
+  event.preventDefault();
 }
 
 // MARK: Duyurular
@@ -580,7 +671,7 @@ const live = document.getElementById("live");
 let said = "", spokenCount = {};
 function announce() {
   const store = ui.screen === "duel" ? state.duel?.store : state.game, owner = ui.duel ?? "maç";
-  if (!store) return;
+  if (!store || ui.screen === "sudoku" || ui.screen === "sudokuHome") return;
   let text = "";
   if (store.ending) text = [store.spoken, store.ending.title, store.ending.reason].filter(Boolean).join(" ");
   else if (store.spoken && store.count > (spokenCount[owner] ?? Infinity)) text = store.spoken;
@@ -591,11 +682,19 @@ function announce() {
   if (key !== said) { said = key; live.textContent = text; }
 }
 
+/** Sudokuda ekran okuyucuya söylenenler */
+function announceSudoku(event) {
+  const view = state.sudoku;
+  const text = { hint: view.hint && `${view.hint.title}. ${view.hint.text}`, illegal: "Bu rakam buraya uymuyor.", puzzleSolved: `Çözdün! Süre ${clock(view.elapsed)}.` }[event];
+  if (text) live.textContent = text;
+}
+
 // MARK: Açılış
 
 let lastMatch = null, lastNews = null;
 function changed() {
   state = game.state;
+  receivedAt = Date.now();
   sounds.setVolume(state.settings.sound ? state.settings.volume : 0);
   if (ui.isWelcoming && state.sync.key && state.game.count > 0) go("game");
   if (state.hub.matched && state.hub.matched !== lastMatch) { lastMatch = state.hub.matched; go("duel", lastMatch); }
@@ -639,25 +738,46 @@ async function open() {
   const make = (message) => game.make(message);
   art = new Art(catalog, make);
   sounds = new Sounds(catalog, make);
-  game.onEvent = (event) => { sounds.play(event); if (event === "win" || event === "puzzleSolved") celebrate(); };
+  game.onEvent = (event) => {
+    sounds.play(event);
+    if (event === "win" || event === "puzzleSolved") celebrate();
+    if (ui.screen === "sudoku") announceSudoku(event);
+  };
   state = game.state;
-  if (state.untouched) { ui.screen = "newGame"; ui.isWelcoming = true; }
+  // Sayfa, bırakılan oyunla açılır.
+  if (state.active === "sudoku" && state.sudoku.open) ui.screen = "sudoku";
+  else if (state.untouched) { ui.screen = "newGame"; ui.isWelcoming = true; }
   history.replaceState({ screen: ui.screen, depth: 0 }, "");
   presentResult(true);
   game.onChange = changed;
   changed();
+  attend();
 
-  addEventListener("popstate", ({ state: entry }) => {
+  addEventListener("popstate", (event) => {
+    let entry = event.state;
+    if (unwinding) {
+      entry = { screen: unwinding, depth: 0 };
+      unwinding = null;
+      history.replaceState(entry, "");
+    }
     if (!entry) return;
-    if (entry.screen === ui.screen && (entry.duel ?? null) === ui.duel) set({ sheet: null }); else show(entry.screen, entry.duel);
+    // En alttaki kayıt hangi oyunla yazılmış olursa olsun açık oyunun masasıdır.
+    const screen = entry.depth || !kinds[entry.screen] ? entry.screen : tableScreen();
+    if (screen === ui.screen && (entry.duel ?? null) === ui.duel) set({ sheet: null }); else show(screen, entry.duel);
   });
   addEventListener("hashchange", joinFromLink);
   new ResizeObserver(() => draw()).observe(root);
   document.addEventListener("visibilitychange", watch);
   addEventListener("keydown", (event) => {
-    if (event.target.closest?.("input,textarea") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target.closest?.("input,textarea") || event.altKey) return;
+    const isSudoku = ui.screen === "sudoku" && !ui.sheet;
+    if (event.metaKey || event.ctrlKey) {
+      if (isSudoku && event.key.toLowerCase() === "z" && !event.shiftKey) { event.preventDefault(); act("sudokuUndo"); }
+      return;
+    }
     if (event.key === "Escape" && ui.sheet) return closeSheet();
-    if (event.key === "Escape" && ui.screen !== "game") return back();
+    if (isSudoku) return sudokuKey(event);
+    if (event.key === "Escape" && ui.screen !== "game" && ui.screen !== "sudoku") return back();
     if (ui.screen !== "game" && ui.screen !== "duel") return;
     if (event.key === "ArrowLeft") act("back");
     if (event.key === "ArrowRight") act("forward");

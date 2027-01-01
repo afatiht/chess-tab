@@ -18,10 +18,15 @@ import SwiftUI
                     appearance
                     sound
                     play
+                    sudoku
                     system
                     if let sync = panel.sync { SyncSettingsCard(sync: sync) }
                     SettingsCard(title: "Güncelleme") { UpdateSettingsRow(updater: panel.updater) }
-                    GameTransferCard(store: store, navigate: navigate)
+                    // Yüklenen konum satranç masasında açılır.
+                    GameTransferCard(store: store, navigate: { screen in
+                        if screen == .game { settings.activeGame = .chess }
+                        navigate(screen)
+                    })
                     Button { NSApplication.shared.terminate(nil) } label: {
                         Label("ChessTab’dan çık", systemImage: "power")
                     }
@@ -77,6 +82,12 @@ import SwiftUI
             SettingToggle("Değerlendirme çubuğu", isOn: $settings.showEvalBar)
             SettingToggle("Gidilebilecek kareler", isOn: $settings.showLegalMoves)
             SettingToggle("Koordinatlar", isOn: $settings.showCoordinates)
+        }
+    }
+
+    private var sudoku: some View {
+        SettingsCard(title: "Sudoku") {
+            SettingToggle("Hataları göster", detail: "Yanlış rakam yazıldığı anda işaretlenir ve sayılır", isOn: $settings.sudokuChecksOn)
         }
     }
 

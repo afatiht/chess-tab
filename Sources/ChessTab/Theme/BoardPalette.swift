@@ -13,6 +13,19 @@ struct BoardPalette: Sendable {
     let accent, onAccent: String
     let lastMove, selection, target, check, hint: String
 
+    /// Sudoku kâğıdında (`light`) oyuncunun yazdığı rakamların mürekkebi; basılı rakamlardan (`frame`) rengiyle ayrılır.
+    var pen: String {
+        switch id {
+        case "iznik": return "0B756D"
+        case "gece": return "164548"
+        case "mermer": return "25639A"
+        case "ebru": return "1F6670"
+        default: return "17505A"
+        }
+    }
+    /// Sudokuda yanlış rakamın mürekkebi
+    static let wrongInk = "8A1710"
+
     /// Uyarı yazısı ve kalite rozeti; koyu ve açık temalarda ayrı tonlar
     static func qualityHex(_ quality: MoveQuality, isDark: Bool) -> String {
         switch quality {

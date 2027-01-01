@@ -1,6 +1,7 @@
 import AppKit
 import ChessCore
 import ChessPlay
+import SudokuCore
 import SwiftUI
 
 /// `ChessTab --snapshot <klasör>`: ekranları PNG olarak çizer. Gerçek kayıt ve ayarlara dokunmaz.
@@ -47,8 +48,14 @@ import SwiftUI
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return GameStore(settings: settings, directory: folder)
         }
-        func shoot(_ name: String, _ store: GameStore, _ screen: Screen = .game) throws {
-            let view = RootView(store: store, settings: settings, panel: state, initialScreen: screen)
+        func makeSudoku(_ name: String) throws -> SudokuStore {
+            let folder = scratch.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return SudokuStore(settings: settings, directory: folder)
+        }
+        let idle = try makeSudoku("sudoku-bos")
+        func shoot(_ name: String, _ store: GameStore, _ screen: Screen = .game, sudoku: SudokuStore? = nil) throws {
+            let view = RootView(store: store, sudoku: sudoku ?? idle, settings: settings, panel: state, initialScreen: screen)
             try render(view, to: directory.appendingPathComponent(name + ".png"))
         }
 
@@ -104,7 +111,38 @@ import SwiftUI
         try shoot("senkron-secim", one)
         state.sync = nil
 
-        try renderDuels(to: directory, scratch: scratch, settings: settings, state: state, store: white)
+        try renderDuels(to: directory, scratch: scratch, settings: settings, state: state, store: white, sudoku: idle)
+
+        // Sudoku: seçim ekranı, yarım bulmaca (her tema), ipucu ve çözüm kartı
+        try shoot("sudoku-secim", white, .sudokuHome)
+        let sudoku = try makeSudoku("sudoku")
+        sudoku.start(.medium, seed: 7)
+        fill(sudoku, every: 2, limit: 20)
+        decorate(sudoku)
+        for theme in BoardTheme.all {
+            settings.themeID = theme.id
+            try shoot("sudoku-\(theme.id)", white, .sudoku, sudoku: sudoku)
+        }
+        settings.themeID = "ceviz"
+        try shoot("sudoku-secim-yarim", white, .sudokuHome, sudoku: sudoku)
+        settings.preferredBoardSize = 320
+        try shoot("sudoku-320", white, .sudoku, sudoku: sudoku)
+        settings.preferredBoardSize = 400
+
+        let hinted = try makeSudoku("sudoku-ipucu")
+        hinted.start(.hard, seed: 11)
+        // Eleme gerektiren ilk adıma kadar ipuçları uygulanır.
+        for _ in 0..<81 {
+            hinted.requestHint()
+            if hinted.hint?.text.contains("Böylece") != false { break }
+            hinted.requestHint()
+        }
+        try shoot("sudoku-ipucu", white, .sudoku, sudoku: hinted)
+
+        let solved = try makeSudoku("sudoku-cozuldu")
+        solved.start(.easy, seed: 3)
+        fill(solved, every: 1, limit: 81)
+        try shoot("sudoku-cozuldu", white, .sudoku, sudoku: solved)
 
         settings.preferredBoardSize = 400
         let regular = try makeStore("gecmis")
@@ -136,7 +174,8 @@ import SwiftUI
     // MARK: Gerçek rakip
 
     /// İki oyuncu ağ olmadan, halleri elden ele vererek oynar.
-    private static func renderDuels(to directory: URL, scratch: URL, settings: AppSettings, state: PanelState, store: GameStore) throws {
+    private static func renderDuels(to directory: URL, scratch: URL, settings: AppSettings, state: PanelState, store: GameStore,
+                                    sudoku: SudokuStore) throws {
         let mine = DuelHub(settings: settings, directory: scratch.appendingPathComponent("masa-1"), server: nil)
         let other = DuelHub(settings: settings, directory: scratch.appendingPathComponent("masa-2"), server: nil)
         mine.setNick("Uykusuz Vezir")
@@ -144,7 +183,7 @@ import SwiftUI
         state.duels = mine
         defer { state.duels = nil }
         func shoot(_ name: String, _ screen: Screen) throws {
-            let view = RootView(store: store, settings: settings, panel: state, initialScreen: screen)
+            let view = RootView(store: store, sudoku: sudoku, settings: settings, panel: state, initialScreen: screen)
             try render(view, to: directory.appendingPathComponent(name + ".png"))
         }
         try shoot("rakip-bos", .tables)
@@ -208,6 +247,36 @@ import SwiftUI
         try shoot("rakip-320", .duel(id))
         try shoot("rakip-320-masalar", .tables)
         settings.themeID = "ceviz"
+    }
+
+    // MARK: Sudoku
+
+    /// Boş kutuların her `every`ncisini doğru rakamla doldurur.
+    private static func fill(_ store: SudokuStore, every: Int, limit: Int) {
+        guard let puzzle = store.puzzle else { return }
+        let empty = (0..<81).filter { store.entries[$0] == 0 }
+        for (order, cell) in empty.enumerated() where order % every == 0 && order / every < limit {
+            store.select(cell)
+            store.enter(puzzle.solution[cell])
+        }
+    }
+
+    /// Bir yanlış rakam, birkaç not ve ortada seçili bir kutu
+    private static func decorate(_ store: SudokuStore) {
+        guard let puzzle = store.puzzle else { return }
+        let empty = (0..<81).filter { store.entries[$0] == 0 }
+        guard empty.count > 8 else { return }
+        store.select(empty[3])
+        store.enter(puzzle.solution[empty[3]] % 9 + 1)
+        store.isNoting = true
+        for cell in empty[4...7] {
+            store.select(cell)
+            let digit = puzzle.solution[cell]
+            for note in Set([digit, (digit + 2) % 9 + 1, (digit + 5) % 9 + 1]).sorted() { store.enter(note) }
+        }
+        store.isNoting = false
+        let filled = (0..<81).filter { store.entries[$0] != 0 && !store.isWrong($0) }
+        if let middle = filled.min(by: { abs($0 - 40) < abs($1 - 40) }) { store.select(middle) }
     }
 
     // MARK: Oyun

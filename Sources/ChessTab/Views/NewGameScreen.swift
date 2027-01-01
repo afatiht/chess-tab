@@ -5,6 +5,7 @@ import SwiftUI
 /// Rakip ve renk seçimi.
 @MainActor struct NewGameScreen: View {
     let store: GameStore
+    let sudoku: SudokuStore
     let settings: AppSettings
     let duels: DuelHub?
     let navigate: (Screen) -> Void
@@ -13,8 +14,9 @@ import SwiftUI
     @AppStorage("colorChoice") private var colorChoice = ColorChoice.white
     @Environment(\.boardTheme) private var theme
 
-    init(store: GameStore, settings: AppSettings, duels: DuelHub?, navigate: @escaping (Screen) -> Void) {
+    init(store: GameStore, sudoku: SudokuStore, settings: AppSettings, duels: DuelHub?, navigate: @escaping (Screen) -> Void) {
         self.store = store
+        self.sudoku = sudoku
         self.settings = settings
         self.duels = duels
         self.navigate = navigate
@@ -41,6 +43,7 @@ import SwiftUI
                         store.startPuzzle(puzzle)
                         navigate(.game)
                     }
+                    SudokuEntryCard(store: sudoku) { navigate(.sudoku) }
                     ForEach(Opponent.all) { opponent in
                         OpponentCard(opponent: opponent,
                                      wins: store.stats.winsByOpponent[opponent.id] ?? 0,
@@ -181,6 +184,46 @@ import SwiftUI
         if hub.turnCount > 0 { return hub.turnCount == 1 ? "Bir masada sıra sende" : "\(hub.turnCount) masada sıra sende" }
         return hub.tables.isEmpty ? "Arkadaşını davet et ya da rakip bul" : "\(hub.tables.count) masan var"
     }
+}
+
+/// Sudokuya açılan kapı.
+@MainActor private struct SudokuEntryCard: View {
+    let store: SudokuStore
+    let open: () -> Void
+    @Environment(\.boardTheme) private var theme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Gap.m) {
+                AvatarView(colors: SudokuArt.colors, symbol: "square.grid.3x3.fill", size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "Sudoku")
+                        .font(.system(size: 14, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.text)
+                    Text(verbatim: store.invitation)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.secondaryText)
+            }
+            .padding(Gap.s + 2)
+            .background(shape.fill(theme.surface))
+            .overlay(shape.strokeBorder(theme.text.opacity(hovering ? 0.28 : 0.10), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
 }
 
 @MainActor private struct DailyPuzzleCard: View {

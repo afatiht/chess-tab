@@ -37,6 +37,9 @@ enum Contrast {
                     check("vurgulu düğme, \(place)", accent, on: ground.mixed(accent, Float(share)))
                 }
             }
+            // Sudoku kâğıdındaki basılı ve elle yazılmış rakamlar
+            check("sudoku rakamı", RGB(hex: palette.frame), on: RGB(hex: palette.light))
+            check("sudoku kalemi", RGB(hex: palette.pen), on: RGB(hex: palette.light))
             // Dolu düğme: olağan, fare üstünde, basılı (ThemedButtonStyle)
             let label = RGB(hex: palette.onAccent)
             for (shade, share) in [(RGB(1, 1, 1), 0), (RGB(1, 1, 1), 0.12), (RGB(0, 0, 0), 0.14)] as [(RGB, Float)] {

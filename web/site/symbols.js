@@ -55,6 +55,12 @@ const symbols = {
   gear: `<circle cx="12" cy="12" r="3"/>` + l("M12 3.3l1 2.7 2.2.9 2.6-1.2 1.5 1.5-1.2 2.6.9 2.2 2.7 1-2.7 1-.9 2.2 1.2 2.6-1.5 1.5-2.6-1.2-2.2.9-1 2.7-1-2.7-2.2-.9-2.6 1.2-1.5-1.5 1.2-2.6L5 14l-2.7-1L5 12l.9-2.2-1.2-2.6 1.5-1.5 2.6 1.2L11 6z").replace("<path", '<path stroke-width="1.7"'),
   share: l("M12 14.5V3.8M8 7.3l4-3.8 4 3.8M7.5 10.5H6A1.5 1.5 0 0 0 4.5 12v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5h-1.5"),
   phone: l(phone) + l("M10.5 17.7h3"),
+  // Sudoku
+  grid: l("M4.5 4.5h15v15h-15zM9.5 4.5v15M14.5 4.5v15M4.5 9.5h15M4.5 14.5h15"),
+  board: l("M4.5 4.5h15v15h-15z") + f("M4.5 4.5H12V12H4.5zM12 12h7.5v7.5H12z"),
+  eraser: l("M9 19.5l-4.6-4.6a1.6 1.6 0 0 1 0-2.2l8.5-8.5a1.6 1.6 0 0 1 2.2 0l5 5a1.6 1.6 0 0 1 0 2.2l-8.1 8.1zM9 19.5h11M8.6 8.5l7 7"),
+  calendar: l("M5.5 6h13A1.5 1.5 0 0 1 20 7.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6zM4 10.5h16M8.5 3.5v4M15.5 3.5v4"),
+  sliders: l("M4 7h9M17 7h3M4 12h3M11 12h9M4 17h10M18 17h2") + `<circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/>`,
   // Müdavimler ve takma adlar
   cup: f("M5 9h12v5.5a4.5 4.5 0 0 1-4.5 4.5h-3A4.5 4.5 0 0 1 5 14.5z") + l("M17 10.5h1a2.2 2.2 0 0 1 0 4.5h-1.5") + l("M4 21h14M9 3.5c-1 1.2 1 1.8 0 3M13 3.5c-1 1.2 1 1.8 0 3").replace("<path", '<path stroke-width="1.6"'),
   car: f("M4 17.5v-4.2c0-.9.5-1.5 1.3-1.8L6.9 7.3C7.2 6.5 7.9 6 8.8 6h6.4c.9 0 1.6.5 1.9 1.3l1.6 4.2c.8.3 1.3.9 1.3 1.8v4.2h-1.2v1a1 1 0 0 1-1 1h-1.1a1 1 0 0 1-1-1v-1H8.3v1a1 1 0 0 1-1 1H6.2a1 1 0 0 1-1-1v-1zM8.5 7.8L7.3 11h9.4l-1.2-3.2zM7.3 13a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9.4 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z").replace("/>", ' fill-rule="evenodd"/>'),
@@ -80,6 +86,7 @@ const names = {
   "cup.and.saucer.fill": "cup", "car.fill": "car", "fish.fill": "fish", "theatermasks.fill": "masks", "clock.fill": "clock",
   "graduationcap.fill": "cap", "moon.stars.fill": "moon", "lightbulb": "bulb", "lightbulb.fill": "bulb.fill",
   "hand.tap": "tap", "forward.fill": "forward",
+  "square.grid.3x3": "grid", "square.grid.3x3.fill": "grid", "checkerboard.rectangle": "board", "slider.horizontal.3": "sliders",
 };
 
 export const symbolNames = Object.keys(symbols);

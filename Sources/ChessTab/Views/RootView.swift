@@ -1,12 +1,15 @@
 import AppKit
 import ChessCore
 import ChessPlay
+import SudokuCore
 import SwiftUI
 
-enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String) }
+/// `game` satranç masasıdır; `sudoku` ve `sudokuHome` sudokunun masası ve bulmaca seçimi.
+enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String), sudoku, sudokuHome }
 
 @MainActor struct RootView: View {
     let store: GameStore
+    let sudoku: SudokuStore
     let settings: AppSettings
     let panel: PanelState
 
@@ -17,14 +20,17 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
     @State private var isWelcoming: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(store: GameStore, settings: AppSettings, panel: PanelState, initialScreen: Screen? = nil) {
+    init(store: GameStore, sudoku: SudokuStore, settings: AppSettings, panel: PanelState, initialScreen: Screen? = nil) {
         self.store = store
+        self.sudoku = sudoku
         self.settings = settings
         self.panel = panel
         let isUntouched = store.mode == .match && store.game.moves.isEmpty
             && store.game.startFEN == Position.startFEN && store.result == nil
-        _isWelcoming = State(initialValue: initialScreen == nil && isUntouched)
-        _screen = State(initialValue: initialScreen ?? (isUntouched ? .newGame : .game))
+        // Panel, oyuncunun bıraktığı oyunda açılır.
+        let resumesSudoku = settings.activeGame == .sudoku
+        _isWelcoming = State(initialValue: initialScreen == nil && isUntouched && !resumesSudoku)
+        _screen = State(initialValue: initialScreen ?? (resumesSudoku ? .sudoku : isUntouched ? .newGame : .game))
         _resultCard = State(initialValue: ResultCardState(store: store))
     }
 
@@ -32,7 +38,8 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
         let theme = BoardTheme.with(id: settings.themeID)
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                StorageBanner(store: store)
+                StorageBanner(notice: store.storageNotice) { store.dismissStorageNotice() }
+                StorageBanner(notice: sudoku.storageNotice) { sudoku.dismissStorageNotice() }
                 UpdateBanner(updater: panel.updater)
                 if let sync = panel.sync { SyncConflictBanner(sync: sync) }
             }
@@ -60,6 +67,11 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
             if isWelcoming, panel.sync?.isEnabled == true, !store.game.moves.isEmpty { navigate(.game) }
             if event == .win || event == .puzzleSolved { celebrations += 1 }
         }
+        .onChange(of: sudoku.lastEvent?.id) { _, _ in
+            if sudoku.lastEvent?.event == .puzzleSolved { celebrations += 1 }
+        }
+        // Sudokunun saati yalnız masası görünürken işler.
+        .onChange(of: screen == .sudoku && panel.isVisible, initial: true) { _, isPlaying in sudoku.setActive(isPlaying) }
         .onChange(of: panel.requestedScreen, initial: true) { _, requested in
             guard let requested else { return }
             navigate(requested)
@@ -82,7 +94,7 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
         case .game:
             GameScreen(store: store, settings: settings, panel: panel, resultCard: $resultCard, navigate: navigate)
         case .newGame:
-            NewGameScreen(store: store, settings: settings, duels: panel.duels, navigate: navigate)
+            NewGameScreen(store: store, sudoku: sudoku, settings: settings, duels: panel.duels, navigate: navigate)
         case .settings:
             SettingsScreen(store: store, settings: settings, panel: panel, navigate: navigate)
         case .stats:
@@ -97,7 +109,21 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
                     TablesScreen(hub: hub, navigate: navigate)
                 }
             }
+        case .sudoku:
+            if sudoku.puzzle != nil {
+                SudokuScreen(store: sudoku, settings: settings, panel: panel, navigate: navigate, openChess: openChess)
+            } else {
+                SudokuHomeScreen(store: sudoku, navigate: navigate, openChess: openChess)
+            }
+        case .sudokuHome:
+            SudokuHomeScreen(store: sudoku, navigate: navigate, openChess: openChess)
         }
+    }
+
+    /// Sudokudan satranca geçiş
+    private func openChess() {
+        settings.activeGame = .chess
+        navigate(.game)
     }
 
     private var screenTransition: AnyTransition {
@@ -105,7 +131,14 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
         return .asymmetric(insertion: .opacity.combined(with: .offset(x: 0, y: 10)), removal: .opacity)
     }
 
-    private func navigate(_ target: Screen) {
+    private func navigate(_ requested: Screen) {
+        // Ayarlar gibi ortak ekranlardan "oyuna dön", açık olan oyuna döner.
+        let target: Screen = requested == .game && settings.activeGame == .sudoku ? .sudoku : requested
+        switch target {
+        case .sudoku, .sudokuHome: settings.activeGame = .sudoku
+        case .settings: break
+        default: settings.activeGame = .chess
+        }
         // Yeni oyun ekranı maçın durumunu gösterir; bulmacadaysak önce masaya döneriz.
         if target == .newGame, store.mode != .match { store.exitPuzzle() }
         isWelcoming = false
@@ -138,12 +171,13 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
 
     private var shortcuts: some View {
         ZStack {
-            KeyCommand("Yeni oyun", key: "n") { navigate(.newGame) }
+            KeyCommand("Yeni oyun", key: "n") { navigate(settings.activeGame == .sudoku ? .sudokuHome : .newGame) }
             KeyCommand("Sabitle", key: "p") { panel.togglePin() }
             KeyCommand("Ayarlar", key: ",") { navigate(.settings) }
             KeyCommand("Kapat", key: "w") { panel.close() }
             KeyCommand("Çık", key: "q") { NSApplication.shared.terminate(nil) }
             if screen == .game { gameShortcuts }
+            if screen == .sudoku, sudoku.puzzle != nil { sudokuShortcuts }
             if case .duel(let id) = screen, let store = panel.duels?.table(id)?.session.store { duelShortcuts(store) }
         }
         .accessibilityHidden(true)
@@ -155,6 +189,13 @@ enum Screen: Hashable { case game, newGame, settings, stats, tables, duel(String
             KeyCommand("Önceki hamle", key: "[") { store.stepBack() }
             KeyCommand("Sonraki hamle", key: "]") { store.stepForward() }
             KeyCommand("Canlı konum", key: "l") { store.goLive() }
+        }
+    }
+
+    private var sudokuShortcuts: some View {
+        Group {
+            KeyCommand("Geri al", key: "z") { sudoku.undo() }
+            KeyCommand("İpucu", key: "i") { sudoku.requestHint() }
         }
     }
 

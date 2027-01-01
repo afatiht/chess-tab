@@ -98,6 +98,7 @@ import SwiftUI
                 }
             }
             if let sync = panel.sync { SyncIndicator(sync: sync) { navigate(.settings) } }
+            IconButton(symbol: "square.grid.3x3", label: "Sudoku’ya geç") { navigate(.sudoku) }
             IconButton(symbol: panel.isPinned ? "pin.fill" : "pin",
                        label: panel.isPinned ? "Sabitlemeyi kaldır (⌘P)" : "Sabitle (⌘P)",
                        isActive: panel.isPinned) { panel.togglePin() }
@@ -162,6 +163,8 @@ import SwiftUI
                 if store.mode != .puzzle(puzzle) { store.startPuzzle(puzzle) }
             }
             Button("Defter ve istatistikler") { navigate(.stats) }
+            Divider()
+            Button("Sudoku’ya geç") { navigate(.sudoku) }
             Divider()
             Button("PGN kopyala") { PanelText.copy(store.pgn) }
                 .disabled(store.mode != .match || store.game.moves.isEmpty)

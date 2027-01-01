@@ -1,6 +1,6 @@
 # ChessTab mimarisi
 
-macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu; telefon ve tablet için bir de web sürümü vardır. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi üçtür: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron; kullanıcı masa açtıysa gerçek rakiple oyun. Son ikisi kullanılmıyorsa oyun verisi hiçbir yere gönderilmez.
+macOS 14+ menü çubuğunda yaşayan, bilgisayara karşı satranç oyunu; yanında tek kişilik Sudoku, telefon ve tablet için bir de web sürümü vardır. Arayüz dili Türkçedir. Dış bağımlılık ve ikili varlık (resim/ses dosyası) yoktur: taşlar vektör, sesler sentezdir. Ağ erişimi üçtür: GitHub Releases üzerinden sürüm denetimi ve güncelleme; kullanıcı açtıysa uçtan uca şifreli senkron; kullanıcı masa açtıysa gerçek rakiple oyun. Son ikisi kullanılmıyorsa oyun verisi hiçbir yere gönderilmez.
 
 ## Konsept: Satranç Kıraathanesi
 Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavimlerdir; her birinin gücü, tarzı ve dili farklıdır. Rakip düşünürken çay bardağı dolar. Görsel dil: sıcak, zanaatkâr, sakin (ceviz kakma, İznik çinisi, ebru, mermer). Neon, cam efekti yığını ve genel geçer mor gradyan yok.
@@ -9,12 +9,13 @@ Oyuncu, menü çubuğundaki küçük bir kıraathaneye uğrar. Rakipler müdavim
 | Modül | İçerik | Platform |
 |---|---|---|
 | `ChessCore` | Kurallar, arama motoru, açılışlar, rakipler, koç, bulmacalar | her yer |
-| `ChessPlay` | `GameStore` (oyun akışı), `AppSettings`, kayıt/istatistik, senkron ve gerçek rakip çekirdeği | her yer |
+| `SudokuCore` | Sudoku: bulmaca üretici, çözücü, mantık teknikleri, ipucu | her yer |
+| `ChessPlay` | `GameStore` (oyun akışı), `SudokuStore` (sudoku akışı), `AppSettings`, kayıt/istatistik, senkron ve gerçek rakip çekirdeği | her yer |
 | `ChessTab` | SwiftUI/AppKit arayüz | macOS |
 | `web/engine` (`ChessWeb`) | Çekirdeği tarayıcıya bağlayan katman; doku, ses ve taş çizimlerini `ChessTab` kaynağından alır | WebAssembly |
 | `web/site` | Bağımlılıksız JavaScript arayüz | tarayıcı |
 
-Görünümler durumu gözlemlenebilir nesnelerden okur: oyun `GameStore`, tercihler `AppSettings`, panel `PanelState`; güncelleme, senkron ve gerçek rakip masaları `PanelState` üzerinden `Updater`, `SyncClient` ve `DuelHub`. Oyun yalnızca `GameStore` niyetleriyle değişir; masadaki tahtanın hamleleri de aynı niyetlerden geçip `DuelSession`a gider. Diğer nesneler de durumlarını kendi yöntemleriyle değiştirir, görünümler doğrudan yazmaz (tercihler dışında).
+Görünümler durumu gözlemlenebilir nesnelerden okur: oyun `GameStore`, sudoku `SudokuStore`, tercihler `AppSettings`, panel `PanelState`; güncelleme, senkron ve gerçek rakip masaları `PanelState` üzerinden `Updater`, `SyncClient` ve `DuelHub`. Oyun yalnızca `GameStore` niyetleriyle değişir; masadaki tahtanın hamleleri de aynı niyetlerden geçip `DuelSession`a gider. Diğer nesneler de durumlarını kendi yöntemleriyle değiştirir, görünümler doğrudan yazmaz (tercihler dışında).
 
 ## Arayüz modülü
 Hepsi `internal`, tüm görünümler `@MainActor`. İmzaların güncel hali kaynaktadır.
@@ -26,6 +27,7 @@ Hepsi `internal`, tüm görünümler `@MainActor`. İmzaların güncel hali kayn
 | [Board/](../Sources/ChessTab/Board) | `BoardView`: yüzey, işaretler, taşlar, sürükleme, terfi seçici, koç rozeti, oklar, klavye imleci, VoiceOver. `size` çerçeve dahil kenardır; `takesFocus` açılışta klavye odağını tahtaya verir, tahtanın kullanmadığı tuşlar üst görünüme kalır. Ana oyunun duyuruları (rakip hamlesi, ipucu, bulmaca, koç uyarısı, sonuç) buradadır |
 | [Effects/](../Sources/ChessTab/Effects) | `SoundPlayer` (sentez sesler), `CelebrationView`, `TeaGlassView`; Reduce Motion'a uyarlar |
 | [Views/](../Sources/ChessTab/Views) | `RootView` ve ekranlar; ortak ölçüler `PanelMetrics` |
+| [Sudoku/](../Sources/ChessTab/Sudoku) | `SudokuScreen` (masa), `SudokuHomeScreen` (bulmaca seçimi), `SudokuGridView` (tablo, klavye, VoiceOver) |
 | [App/](../Sources/ChessTab/App) | `AppDelegate`, `StatusItemController`, `PanelController`, `PanelState`, `HotKey`, `Snapshot` (`--snapshot <klasör>` arayüzü PNG olarak çizer ve çıkar) |
 
 **Tahta boyu.** `AppSettings.preferredBoardSize` kullanıcının seçimi, `boardSize` gösterilendir. `PanelController`, panelin ekranına sığan sınırı (`boardLimit`) açılışta, ekran değişince ve üstteki şeritler açılıp kapandıkça yeniden hesaplar; sınır kaydedilmez.
@@ -36,6 +38,16 @@ Her hamleden sonra `~/Library/Application Support/ChessTab/state.json` atomik ya
 Paketlenmeden (`swift run`) çalışan kopyada tek kopya koruması yoktur; kurulu uygulamanın dosyalarına yazmasın diye `ChessTab-gelistirme` klasörünü kullanır.
 
 `state.json` ayrıca defteri (`ledger`), cihaz kimliğini ve maçın izini taşır. 1.0.0 kaydında bunlar yoktur; eldeki istatistik toplamı bu cihazın tabanı olur. `stats` alanı yalnız özettir, 1.0.0'ın da okuyabilmesi için yazılır. Cihaz kimliği ayrıca `cihaz.json` dosyasında durur: 1.0.0'a dönülüp yeniden güncellenirse eldeki toplam geçici sayılır ve ortak defterin üstüne eklenmez.
+
+## Sudoku
+Satrançla aynı panelde ikinci bir masadır; `AppSettings.activeGame` hangisinin açık olduğunu tutar. Satranç çekirdeğine dokunmaz, yalnız olay adlarını (`GameEvent`) sesler için paylaşır.
+
+- **Üretim.** `SudokuGenerator` düzey ve tohumdan hep aynı bulmacayı çıkarır: dolu bir tablo kurar, çözüm tek kaldıkça rakam söker, sonucu `SudokuLogic` ile derecelendirir. Düzey, bulmacanın istediği en ince tekniktir (tek yer ve tek adaydan kilitli adaylara, çiftlere, üçlülere ve X-Wing'e); tahmin isteyen bulmaca verilmez.
+- **Günün sudokusu.** Tohum oyuncunun yerel takvimindeki gün numarasıdır, düzey haftanın gününe bağlıdır. Aynı günde Mac ve web aynı bulmacayı verir; `SudokuTests` ve `web/test` aynı sabit örneği sınar.
+- **İpucu.** `SudokuHint` sıradaki mantık adımını ve Türkçe gerekçesini verir; önce yanlış rakamı, teknik yetmezse çözümden bir kutuyu gösterir. İlk istek gösterir, ikincisi uygular.
+- **Akış.** `SudokuStore` niyetleri (`select`, `enter`, `erase`, `undo`, `requestHint`, `start`, `startDaily`) ve ekran metinlerini taşır; Mac ve web aynı cümleleri gösterir. Saat yalnız masa görünürken (`setActive`) işler, 120 saniye dokunulmazsa durur.
+- **Kayıt.** `sudoku.json` (eşi `sudoku.backup.json`): süren bulmaca, yazılan rakamlar, notlar, süre ve düzey düzey istatistik. Geri alma geçmişi kaydedilmez. `state.json`dan ayrıdır, senkrona katılmaz.
+- **Görünüm.** Kâğıt temanın açık karesi, çizgiler çerçeve rengidir. Oyuncunun rakamları `BoardPalette.pen`, yanlışlar `wrongInk` ile yazılır; basılı rakamların ve kalemin kâğıtla karşıtlığını `--contrast-check` sınar.
 
 ## Derece ve gelişim
 `ChessPlay/Progress.swift` defterden ekrana hazır bir `PlayerProgress` çıkarır; Mac ve web aynı rakamları, dönemleri ve metinleri çizer.
@@ -87,11 +99,11 @@ Röle (`sync-server/worker.js`, Cloudflare Durable Object) kördür: oda başın
 ## Web sürümü
 Oyunun kuralları, akışı, kaydı, senkronu ve masaları yeniden yazılmadı: `ChessCore` ve `ChessPlay` WebAssembly'ye derlenir, `web/site` yalnız çizer.
 
-- **Sınır.** Arayüz `ct_command` ile niyet gönderir (`{"name": "drop", …}`), `ct_snapshot` ile çizeceği halin tamamını JSON olarak alır. Motor da sayfadan kayıt okuyup yazmayı, zamanlayıcıyı, soketi ve işçiyi ister (`web/engine/Sources/CHost`). Karşılıkları `engine.js` ve `game.js` içindedir.
+- **Sınır.** Arayüz `ct_command` ile niyet gönderir (`{"name": "drop", …}`), `ct_snapshot` ile çizeceği halin tamamını JSON olarak alır. Sudoku da aynı yoldan geçer: `sudoku…` komutları ve görüntünün `sudoku` alanı (`SudokuView.swift`); sayfada `sudoku.js` çizer. Motor da sayfadan kayıt okuyup yazmayı, zamanlayıcıyı, soketi ve işçiyi ister (`web/engine/Sources/CHost`). Karşılıkları `engine.js` ve `game.js` içindedir.
 - **İşçiler.** Aynı modülün iki kopyası daha işçilerde çalışır: biri rakip, biri çözümleme için. Arama sürerken arayüz takılmaz.
 - **Görünüm.** Renkler, taş çizimleri, dokular ve sesler Swift kaynağından gelir. Değişmeyenler derlemede `catalog.js`e yazılır, dokular ilk kullanımda üretilip önbelleğe alınır. Mac'te bir tema değişince web de değişir; yerleşim ise `style.css` ve `app.js`te ayrıca tutulur.
 - **Şifre.** `relay.js`, `SyncCrypto`nun WebCrypto karşılığıdır. İkisinin uyuştuğunu aynı sabit örnek iki yanda da sınar: `web/test` ve `SyncSelfTest`.
-- **Kayıt.** Mac'teki dosyaların yerini `chesstab/` önekli `localStorage` anahtarları tutar. Web Locks ile oyun tek sekmede açık kalır.
+- **Kayıt.** Mac'teki dosyaların (`sudoku.json` dahil) yerini `chesstab/` önekli `localStorage` anahtarları tutar. Web Locks ile oyun tek sekmede açık kalır.
 - **Geçmiş.** Her ekran ve menü tarayıcı geçmişine yazılır; telefonun geri hareketi uygulamadan çıkmaz.
 - **İnternetsiz.** `sw.js` sitenin tamamını sürümlü bir önbelleğe alır. `build.mjs` sürümü dosyaların özetinden üretir; yeni sürüm arkada iner ve açılışta ya da sayfa gizliyken devreye girer, süren oyunu bölmez.
 - **Güvenlik.** `_headers` içerik güvenliği kuralını koyar: uygulama yalnız kendisine ve röleye bağlanır. Spacefast yayımda bu kurala kendi adreslerini, sayfaya da `/__spacefast/sdk.js` betiğini ekler; ziyaret istatistiği ve Space Bar kapalıdır. Davet kodu adreste `#`den sonra durur, sunucuya gitmez.

@@ -23,7 +23,7 @@ import SwiftUI
     /// Üst üste binen açma/kapama animasyonlarında yalnız sonuncusu geçerlidir.
     private var transition = 0
 
-    init(store: GameStore, settings: AppSettings, state: PanelState, statusFrame: @escaping @MainActor () -> NSRect?) {
+    init(store: GameStore, sudoku: SudokuStore, settings: AppSettings, state: PanelState, statusFrame: @escaping @MainActor () -> NSRect?) {
         self.settings = settings
         self.state = state
         self.statusFrame = statusFrame
@@ -31,7 +31,7 @@ import SwiftUI
         super.init()
 
         fitBoard()
-        installContent(store: store, settings: settings)
+        installContent(store: store, sudoku: sudoku, settings: settings)
         panel.delegate = self
         panel.onEscape = { [weak self] in self?.dismissIfUnpinned() }
         panel.onDragStart = { [weak self] in self?.detach() }
@@ -62,8 +62,8 @@ import SwiftUI
 
     // MARK: İçerik
 
-    private func installContent(store: GameStore, settings: AppSettings) {
-        let content = PanelContent(store: store, settings: settings, panel: state) { [weak self] size in
+    private func installContent(store: GameStore, sudoku: SudokuStore, settings: AppSettings) {
+        let content = PanelContent(store: store, sudoku: sudoku, settings: settings, panel: state) { [weak self] size in
             // SwiftUI yerleşimi sürerken pencere boyutu değiştirilmez.
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated { self?.contentResized(to: size) }
@@ -340,12 +340,13 @@ import SwiftUI
 /// RootView'u doğal boyutunda tutar ve bu boyutu pencereye bildirir.
 private struct PanelContent: View {
     let store: GameStore
+    let sudoku: SudokuStore
     let settings: AppSettings
     let panel: PanelState
     let onResize: (CGSize) -> Void
 
     var body: some View {
-        RootView(store: store, settings: settings, panel: panel)
+        RootView(store: store, sudoku: sudoku, settings: settings, panel: panel)
             .fixedSize()
             .background(sizeReader)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
