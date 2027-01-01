@@ -335,7 +335,7 @@ enum SudokuArt {
             }
             HStack(spacing: 0) {
                 Figure(value: SudokuStore.clock(store.elapsed), caption: "süre")
-                Figure(value: "\(store.mistakes)", caption: "hata")
+                if store.settings.sudokuChecksOn { Figure(value: "\(store.mistakes)", caption: "hata") }
                 Figure(value: "\(store.hintCount)", caption: "ipucu")
             }
             VStack(spacing: Gap.s) {

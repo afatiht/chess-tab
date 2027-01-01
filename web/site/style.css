@@ -230,6 +230,76 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .result-card p { color: var(--secondary); }
 .result-card .remark { color: var(--text); font: 14px/1.35 var(--serif); }
 
+/* Sudoku: kâğıt tahtanın açık karesi, mürekkep çerçevenin rengi, oyuncunun rakamları kalem rengindedir. */
+.table.sudoku { gap: var(--gap); --digits: ui-serif, "New York", "Times New Roman", serif; }
+/* Kısa ekranda tablo küçülse de rakam tuşları dar kalmaz. */
+.table.sudoku:not(.wide) { max-width: max(var(--board), min(100%, 440px)); }
+.sudoku-paper { position: absolute; left: var(--margin); top: var(--margin); display: grid; grid-template: repeat(9, var(--cell)) / repeat(9, var(--cell)); background: var(--light); box-shadow: 0 0 0 1px rgb(0 0 0 / .45), 0 0 0 2.5px color-mix(in srgb, var(--frame-text) 45%, transparent); }
+.cell { position: relative; display: grid; place-items: center; font: 500 calc(var(--cell) * .6)/1 var(--digits); font-variant-numeric: lining-nums; color: var(--pen); }
+.cell.given { font-weight: 700; color: var(--frame); }
+.cell.bad { color: var(--wrong); }
+/* Yanlış rakam renkten başka bir işaretle de ayrılır. */
+.cell.bad::after { content: ""; position: absolute; left: 30%; width: 40%; bottom: 11%; height: max(1.5px, 5%); border-radius: 99px; background: var(--wrong); }
+.bg-chosen { background: color-mix(in srgb, var(--pen) 24%, transparent); }
+.bg-wrong { background: color-mix(in srgb, var(--check) 22%, transparent); }
+.bg-hint { background: color-mix(in srgb, var(--hint) 40%, transparent); }
+.bg-related { background: color-mix(in srgb, var(--hint) 18%, transparent); }
+.bg-same { background: color-mix(in srgb, var(--frame) 18%, transparent); }
+.bg-peer { background: color-mix(in srgb, var(--frame) 8%, transparent); }
+.cell.hinted { box-shadow: inset 0 0 0 2px var(--hint); }
+.cell.chosen { box-shadow: inset 0 0 0 2.5px var(--pen); }
+.cell.chosen.hinted { box-shadow: inset 0 0 0 2.5px var(--hint); }
+.cell:focus-visible { outline-offset: -3px; z-index: 3; }
+.cell .notes { position: absolute; inset: 2px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); font: 500 calc(var(--cell) * .27)/1 system-ui, sans-serif; color: color-mix(in srgb, var(--frame) 78%, transparent); }
+.notes i { display: grid; place-items: center; font-style: normal; }
+.notes .echo { font-weight: 800; color: var(--frame); }
+.sudoku-line { position: absolute; pointer-events: none; z-index: 2; background: color-mix(in srgb, var(--frame) 28%, transparent); }
+.sudoku-line.v { top: 0; bottom: 0; width: 1px; } .sudoku-line.h { left: 0; right: 0; height: 1px; }
+.sudoku-line.thick { background: color-mix(in srgb, var(--frame) 90%, transparent); }
+.sudoku-line.v.thick { width: 2px; margin-left: -1px; } .sudoku-line.h.thick { height: 2px; margin-top: -1px; }
+/* `.table > .card` esnemeyi kapatır; bu kart kalan yeri doldurur. */
+.sudoku .info { flex: 1 1 0; min-height: 0; overflow-y: auto; align-content: center; padding: 8px 12px; gap: 6px; }
+.tip { color: var(--secondary); font-size: 12.5px; line-height: 1.3; text-align: center; }
+.tip.warning { color: var(--q-mistake); }
+.sudoku.snug .tip, .sudoku.tiny .tip { display: none; }
+.sudoku .hint-card { align-content: start; }
+.hint-card header { display: flex; align-items: center; gap: 8px; }
+.hint-card header > .symbol { --size: 17px; }
+.hint-card h2 { flex: 1; min-width: 0; }
+.hint-card .icon-button { width: 34px; height: 28px; margin: -2px -8px -2px 0; --size: 17px; }
+.hint-card p { font-size: 13.5px; line-height: 1.38; }
+.hint-card small { color: var(--secondary); font-size: 12px; line-height: 1.3; }
+/* Yer darken başlık metnin başına geçer, alt satır gizlenir. */
+.sudoku:not(.roomy) .hint-card { display: block; position: relative; padding: 7px 36px 7px 12px; }
+.sudoku:not(.roomy) .hint-card header { display: inline; }
+.sudoku:not(.roomy) .hint-card header > .symbol, .sudoku:not(.roomy) .hint-card small { display: none; }
+.sudoku:not(.roomy) .hint-card h2 { display: inline; font-size: 13.5px; }
+.sudoku:not(.roomy) .hint-card h2::after { content: ". "; }
+.sudoku:not(.roomy) .hint-card .icon-button { position: absolute; right: 2px; top: 2px; margin: 0; }
+.sudoku:not(.roomy) .hint-card p { display: inline; font-size: 13px; line-height: 1.32; }
+.pad { height: var(--pad); display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+.pad button { display: grid; align-content: center; justify-items: center; border-radius: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); transition: transform .12s, background-color .2s; }
+.pad button:not(:disabled):active { transform: scale(.94); }
+.pad b { font: 600 22px/1.15 var(--digits); font-variant-numeric: lining-nums; }
+.pad small { font-size: 10.5px; line-height: 1.1; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.pad .done:not(:disabled) { opacity: .45; }
+.pad.noting button { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.pad.noting b { color: var(--accent); font-size: 18px; line-height: 1.4; }
+.pad.noting .noted { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.sudoku.snug .pad b, .sudoku.tiny .pad b { font-size: 19px; }
+.sudoku.wide .side { justify-content: center; gap: 10px; }
+.sudoku.wide .side .info { max-height: 210px; }
+.sudoku.wide .pad { height: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sudoku.wide .pad button { height: var(--pad); }
+.entry[role=radio] { transition: background-color .2s; }
+.entry[aria-checked=true] { background: color-mix(in srgb, var(--accent) 20%, var(--background)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.level-badge { font: 700 19px/1 var(--serif); text-shadow: 0 .5px 1px rgb(0 0 0 / .35); }
+.level b { font: 600 15.5px/1.25 var(--serif); }
+.level small { color: var(--secondary); font-size: 12.5px; line-height: 1.3; }
+.level .record { color: color-mix(in srgb, var(--text) 85%, transparent); font-weight: 500; font-variant-numeric: tabular-nums; }
+.page > header small { margin-left: auto; color: var(--secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.start.solo { grid-template-columns: minmax(0, 1fr); }
+
 /* Bekleme */
 .waiting { height: 100%; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .middle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; min-height: 0; overflow-y: auto; }

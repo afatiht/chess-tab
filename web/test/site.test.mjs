@@ -101,6 +101,80 @@ test("dokular ve sesler üretilir", async () => {
   }
 });
 
+test("sudoku: günün bulmacası Mac'tekiyle aynıdır, ipuçlarıyla çözülür, kaldığı yerden sürer", async () => {
+  // Gün 20820 (2 Ocak 2027, cumartesi: zor). Saat oyuna sayfadan gelir.
+  const realNow = Date.now;
+  Date.now = () => (20_820 * 86_400 + 43_200) * 1000;
+  try {
+    const game = await open(), sudoku = () => game.state.sudoku;
+    assert.deepEqual([game.state.active, sudoku().open, sudoku().daily.open, sudoku().daily.level], ["chess", false, false, 2]);
+    game.do("sudokuActive", { isOn: true });
+    game.do("sudokuDaily");
+    // SudokuTests.swift'teki örnek: bulmaca her cihazda birdir.
+    assert.equal(sudoku().givens, "030047000405600007000090500008009001040062070700000800009050000000004105000130080");
+    assert.deepEqual([sudoku().title, sudoku().level, sudoku().entries, sudoku().daily.open], ["Günün sudokusu", 2, sudoku().givens, true]);
+    assert.ok(game.events.includes("started"));
+
+    game.do("sudokuSelect", { square: 0 });
+    game.do("sudokuNotes", { isOn: true });
+    game.do("sudokuEnter", { number: 5 });
+    assert.deepEqual([sudoku().notes[0], sudoku().entries[0], sudoku().canErase], [1 << 5, "0", true]);
+    game.do("sudokuNotes", { isOn: false });
+    game.do("sudokuMove", { number: 1, other: 1 });
+    assert.equal(sudoku().selected, 10);
+
+    // İlk basış adımı gerekçesiyle gösterir, ikincisi uygular.
+    game.do("sudokuHint");
+    const { hint } = sudoku();
+    assert.ok(hint.title && hint.text.length > 20 && hint.next, "ipucu metni");
+    assert.deepEqual([sudoku().selected, sudoku().hints, sudoku().entries[hint.cell]], [hint.cell, 1, "0"]);
+    game.do("sudokuHint");
+    assert.ok(!sudoku().hint && sudoku().entries[hint.cell] !== "0");
+    game.do("sudokuUndo");
+    assert.equal(sudoku().entries[hint.cell], "0");
+    assert.deepEqual(["hint", "move", "undo"].filter((event) => !game.events.includes(event)), []);
+
+    game.do("game", { text: "sudoku" });
+    game.do("save");
+    const again = await open(game.saved), view = () => again.state.sudoku;
+    assert.deepEqual([again.state.active, view().givens, view().entries, view().notes[0], view().hints], ["sudoku", sudoku().givens, sudoku().entries, 1 << 5, 1]);
+    for (let step = 0; step < 400 && !view().solved; step++) again.do("sudokuHint");
+    assert.ok(view().solved && !view().entries.includes("0"), "ipuçları bulmacayı bitirir");
+    assert.ok(again.events.includes("puzzleSolved"));
+    assert.deepEqual([view().daily.solved, view().daily.streak, view().daily.open, view().mistakes], [true, 1, false, 0]);
+    assert.match(view().records[2], /^1 çözüm · en iyi /);
+    assert.match(view().note, /^Günün sudokusu tamam\./);
+  } finally { Date.now = realNow; }
+});
+
+test("sudoku: dört düzey de hazırlanır, yanlış rakam sayılır", async (t) => {
+  const game = await open(), sudoku = () => game.state.sudoku;
+  for (const [level, { name }] of catalog.sudoku.levels.entries()) {
+    const began = performance.now();
+    assert.ok(game.do("sudokuNew", { number: level }).ok);
+    const took = performance.now() - began;
+    t.diagnostic(`${name}: ${81 - sudoku().empty} verilen, ${Math.round(took)} ms`);
+    assert.deepEqual([sudoku().open, sudoku().level, sudoku().title], [true, level, "Sudoku"]);
+    assert.ok(sudoku().detail.startsWith(`${name} · `) && sudoku().empty >= 40 && took < 15000);
+  }
+  // Çözümü ipucundan öğrenip aynı kutuya başka rakam yazarız.
+  game.do("sudokuHint");
+  const { cell } = sudoku().hint;
+  game.do("sudokuHint");
+  const right = Number(sudoku().entries[cell]), other = (right % 9) + 1;
+  game.do("sudokuSelect", { square: cell });
+  game.do("sudokuEnter", { number: other });
+  assert.deepEqual([sudoku().entries[cell], sudoku().wrong, sudoku().mistakes], [String(other), [cell], 1]);
+  assert.ok(game.events.includes("illegal"));
+  game.do("sudokuErase");
+  assert.deepEqual([sudoku().entries[cell], sudoku().wrong], ["0", []]);
+  // Denetim kapalıyken yalnız çakışan rakam işaretlenir, hata sayılmaz.
+  game.do("sudokuChecks", { isOn: false });
+  assert.equal(game.state.settings.sudokuChecks, false);
+  game.do("sudokuEnter", { number: other });
+  assert.equal(sudoku().mistakes, 1);
+});
+
 // Aynı örneği Mac uygulaması da sınar (SyncSelfTest.swift).
 test("şifreleme Mac uygulamasıyla uyuşur", async () => {
   const secret = Uint8Array.from(Buffer.from("94a88ce7a00ada344bb9ffae51a9864233778e53", "hex"));
@@ -134,4 +208,7 @@ test("site eksiksiz", () => {
   for (const { symbol } of catalog.people) assert.ok(symbol, "müdavim simgesi");
   assert.ok(symbolNames.length > 40);
   for (const set of catalog.sets) assert.equal(Object.keys(set.pieces).length, 12);
+  assert.equal(catalog.sudoku.levels.length, 4);
+  for (const theme of catalog.themes) for (const name of ["pen", "wrong"]) assert.match(theme.colors[name], /^[0-9A-F]{6}$/, `${theme.id} ${name}`);
+  for (const name of ["grid", "board", "eraser", "calendar", "sliders"]) assert.ok(symbolNames.includes(name), name);
 });
